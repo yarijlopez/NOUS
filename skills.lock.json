@@ -1,0 +1,107 @@
+{
+  "lockfileVersion": 1,
+  "generator": "tools/skills/skills.mjs",
+  "source": ".agents/skills",
+  "replica": ".claude/skills",
+  "skills": {
+    "nous-architecture": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "13a0f4beeaa02fc2bb63334ec172e0af5f3ef3accea36d5742361e4b576ab69b",
+      "files": {
+        "SKILL.md": "d6d9920c06f454f9fc606666da3bec64a87f58fb2f8083612e3a3450a08e4902"
+      }
+    },
+    "nous-arctic-glass": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "eeba6b992f954f8167bc225448c955c96958407f9928fb30f7d25903d7ea59b0",
+      "files": {
+        "SKILL.md": "36118c38904fdfbefc66749048a67701c215feb0e47cb8df73cd60ecb97cb87d"
+      }
+    },
+    "nous-cortex": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "5ee18595214fa5d025e6b7e1c0e11a252dae2b724d8e64248f525ec33c2a926d",
+      "files": {
+        "SKILL.md": "3ba507477212a967d1fa0440879f7cea6bffc5c76b8d19f1f994561586d0fbf1"
+      }
+    },
+    "nous-data": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "979e5b753653d671e1ae7f1d545e5170793d93899455fdf80c9e69b15b6bd6e3",
+      "files": {
+        "SKILL.md": "d47cdb42dc80fc9fafdbed072002f6b5efda86de8111e3ffe05c849e094bca8b"
+      }
+    },
+    "nous-electron-security": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "f090ef6d247db6f5137e242fcd850b7d025d8f3617c690ffdcf7cdb3c56e129b",
+      "files": {
+        "SKILL.md": "671299204ec8791e63340287c7c6199c05d84238f1e7947d0e2a5c5cf60c5867"
+      }
+    },
+    "nous-evolution": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "b7b32f0d49af277ae8264e11af0e6ed1515f9ee389bd1f8e2ba1c92ebb0a9772",
+      "files": {
+        "SKILL.md": "b76536a2740d9a1c6d8d1a11ca6550fcae054c50b3305e934900d83c3902d174"
+      }
+    },
+    "nous-metis-acp": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "9170ea03e945b51a97f56be4c54519e9edaa4d21596a26e82cfbc29368f89d94",
+      "files": {
+        "SKILL.md": "cbc548e413259853bb199b8446c00caddcdd5d10e2057655fb74776e3c87343f"
+      }
+    },
+    "nous-orchestration": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "c769617990c45bd557ad8d847efd9747bc36d624337895e3d5a97af5add86dd6",
+      "files": {
+        "SKILL.md": "f53bbe7def8db03ba6e8e34ba18c41878fe6b23d5f34ccf5ae5478d245ac978a"
+      }
+    },
+    "nous-security-secrets": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "a768c4b06c44c03e5cc3da29d4f4156b69ef2d83504254fbec7d313071e17bd1",
+      "files": {
+        "SKILL.md": "61c5c91aac58d59852e763cca7884774503ad5008158be1d2a6ec7aec79c8045"
+      }
+    },
+    "nous-terminal": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "ced1b2d428f68094aeb2589b5e10a0b1c301274aae35e7e938e60de7449f033f",
+      "files": {
+        "SKILL.md": "0a4ca02f6b8a1247783c5087f41d13213f116e693af872011149c02be6616450"
+      }
+    },
+    "nous-testing": {
+      "version": "1.0.0",
+      "tipo": "A",
+      "procedencia": "NOUS (propia)",
+      "tree": "340bf0045e4f0f88bd5e8708ca656fa2859547a349ec402853ca4943b652c791",
+      "files": {
+        "SKILL.md": "c7f292a5408be20326ef82db71db1193efb00684a0c1c879fe0f4d7ad6ddb1b1"
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# Documentos rectores, Skills y archivos generados: no los reformatea Prettier.
+docs/
+.agents/
+.claude/
+.codex/
+*.md
+skills.lock.json
+package-lock.json
+node_modules/
+out/
+dist/

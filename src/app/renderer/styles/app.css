@@ -1,0 +1,173 @@
+/* Arctic Glass (DESIGN_SYSTEM §4). Los tokens viven como propiedades personalizadas que Tailwind CSS 4
+   consume desde @theme; el tema oscuro (capa Studio, DSG-01) solo redefine sus valores. */
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+@theme {
+  --color-*: initial;
+  /* §4.2 superficies y texto · tema claro */
+  --color-bg: #e8f3fa;
+  --color-side: rgba(246, 251, 255, 0.8);
+  --color-panel: rgba(255, 255, 255, 0.74);
+  --color-sub: rgba(75, 137, 176, 0.085);
+  --color-line: rgba(63, 112, 145, 0.19);
+  --color-ink: #112b40;
+  --color-muted: #526b80;
+  --color-faint: #627b8c;
+  --color-glass-edge: rgba(255, 255, 255, 0.75);
+  --color-aurora: rgba(80, 149, 188, 0.18);
+  /* §4.3 acento y estados */
+  --color-accent: #94dfff;
+  --color-accent-soft: rgba(80, 149, 188, 0.16);
+  --color-accent-ink: #165b82;
+  --color-orbit: #2b7ea8;
+  --color-button-ink: #060c16;
+  --color-focus: #165b82;
+  --color-success: #187653;
+  --color-success-soft: #def4e9;
+  --color-warning: #96620c;
+  --color-warning-soft: #f9eccc;
+  --color-approval: #96620c;
+  --color-danger: #ad3c57;
+  --color-danger-soft: rgba(173, 60, 87, 0.1);
+  --color-neutral: #627b8c;
+  /* §4.4 agentes (texto en claro) */
+  --color-agent-claude: #946024;
+  --color-agent-codex: #0b6f94;
+  --color-agent-metis: #5b45c2;
+  --color-transparent: transparent;
+
+  /* §4.5 tipografía: sin fuentes remotas; las empaquetadas quedan pendientes (S-09) */
+  --font-sans: Inter, 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Space Grotesk', Inter, 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', Consolas, monospace;
+  --text-2xs: 10px;
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-md: 13px;
+  --text-base: 14px;
+  --text-body: 16px;
+  --text-brand: 19px;
+  --text-title: 25px;
+  --text-h1: clamp(30px, 2.5vw, 40px);
+
+  /* §4.6 radios */
+  --radius-xs: 5px;
+  --radius-sm: 7px;
+  --radius-md: 8px;
+  --radius-control: 9px;
+  --radius-primary: 11px;
+  --radius-composer: 14px;
+  --radius-map: 15px;
+  --radius-dialog: 16px;
+  --radius-panel: 19px;
+
+  /* §4.7 y §4.8 */
+  --shadow-panel: 0 12px 36px rgba(40, 88, 119, 0.08);
+  --shadow-primary: 0 4px 20px #94dfff20, inset 0 1px 0 #fff8;
+  --ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme='dark'] {
+  --color-bg: #090f1a;
+  --color-side: #0b121f;
+  --color-panel: #101a29;
+  --color-sub: #101b2b;
+  --color-line: #253346;
+  --color-ink: #eff6ff;
+  --color-muted: #a0b1c5;
+  --color-faint: #899cb3;
+  --color-glass-edge: rgba(220, 245, 255, 0.07);
+  --color-aurora: rgba(77, 144, 206, 0.045);
+  --color-accent: #96deff;
+  --color-accent-soft: rgba(148, 223, 255, 0.105);
+  --color-accent-ink: #94dfff;
+  --color-orbit: #94dfff;
+  --color-focus: #329edb;
+  --color-success: #6ee7b7;
+  --color-success-soft: rgba(110, 231, 183, 0.095);
+  --color-warning: #fcd38d;
+  --color-warning-soft: rgba(252, 211, 141, 0.09);
+  --color-approval: #ffc78d;
+  --color-danger: #ff8295;
+  --color-danger-soft: rgba(255, 130, 149, 0.1);
+  --color-neutral: #74869c;
+  --color-agent-claude: #ffb186;
+  --color-agent-codex: #7cd5ff;
+  --color-agent-metis: #b5a1ff;
+  --shadow-panel: 0 12px 44px rgba(0, 0, 0, 0.17);
+}
+
+/* Alias del prototipo (DESIGN_SYSTEM §4.1) para comparar con los originales. */
+:root {
+  --bg: var(--color-bg);
+  --side: var(--color-side);
+  --panel: var(--color-panel);
+  --sub: var(--color-sub);
+  --line: var(--color-line);
+  --ink: var(--color-ink);
+  --muted: var(--color-muted);
+  --faint: var(--color-faint);
+  --accent: var(--color-accent);
+  --aurora: var(--color-aurora);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background:
+      radial-gradient(1200px 600px at 85% -10%, var(--color-aurora), transparent 60%), var(--color-bg);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes arctic-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+}
+
+.arctic-enter {
+  animation: arctic-enter 420ms var(--ease-standard) both;
+}
+
+/* Movimiento reducido: preferencia del sistema o de NOUS (RF-UX-009, RNF-ACC-003). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+[data-motion='reduced'] *,
+[data-motion='reduced'] *::before,
+[data-motion='reduced'] *::after {
+  animation: none !important;
+  transition: none !important;
+}

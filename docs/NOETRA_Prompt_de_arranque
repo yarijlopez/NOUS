@@ -1,0 +1,36 @@
+# POLYCORE · Prompt de arranque para Claude Code o Codex
+
+Trabaja conmigo como arquitecto y desarrollador de POLYCORE. Estoy en Windows 11 y uso VS Code y PowerShell. Quiero construir por etapas una aplicación personal de escritorio que coordine exclusivamente a Claude Code y Codex sobre proyectos que yo elija. La interfaz y los mensajes deben estar en español.
+
+## Resultado de esta primera sesión
+
+Entrega una aplicación que abra en mi computadora. Debo poder seleccionar una carpeta, registrarla como proyecto, cerrar POLYCORE y encontrar el proyecto al volver a abrirlo. Desde ese proyecto debo poder probar el flujo visual de Fusión con datos de demostración. Implementa y verifica este recorrido en esta sesión.
+
+## Diseño aprobado
+
+La referencia es el prototipo publicado (enlace retirado en la versión pública). Busca primero los archivos originales index.html, studio.css y neural-map.js. Pueden estar en design-reference/ o en dist/ si abrí el repositorio de la plantilla. Protege los originales antes de generar o limpiar cualquier carpeta de salida. Si falta una referencia, continúa con la infraestructura y dime qué archivo necesitas para verificar la fidelidad visual.
+
+Encapsula el elemento neural-map en un componente de React y conserva su lógica matemática. El prototipo toma el estado desde funciones y variables globales. Pasa esas dependencias de forma explícita y asegúrate de detener la animación al desmontar la vista. Respeta el estilo Arctic Glass, la paleta azul hielo, los temas claro y oscuro y la navegación aprobada. Claude Code es ámbar y Codex azul. Cada red tiene un centro fijo y sus puntos se mueven localmente. En Fusión, ambos colores se mezclan gradualmente durante 12 segundos, forman una esfera durante 4 segundos y regresan a sus redes durante 12 segundos. Conserva pausa, zoom, arrastre y movimiento reducido. Identifica este recorrido como simulación.
+
+## Tecnologías e infraestructura
+
+- Escritorio e interfaz: Electron, React, Vite, TypeScript estricto y Tailwind CSS 4. Reutiliza el CSS y el Canvas 2D con proyección 3D de la plantilla. Usa Motion o shadcn/ui cuando resuelvan una interacción concreta.
+- Lógica local: Node.js 24 LTS como base de desarrollo, npm y un único paquete para el arranque. Comprueba también qué versión de Node incorpora el Electron elegido y la compatibilidad del controlador SQLite con Windows x64.
+- Persistencia: SQLite y Drizzle ORM con migraciones versionadas. Guarda la base bajo app.getPath("userData") e incluye las migraciones en la compilación. La carpeta que seleccione representa mi proyecto de código y debe permanecer intacta durante esta fase.
+- Comunicación: React solicita operaciones concretas a un preload mediante contextBridge. El proceso principal de Electron valida las entradas con Zod, abre el selector nativo de carpetas y accede a SQLite. Activa contextIsolation, sandbox y nodeIntegration: false en el renderer. Expón operaciones limitadas como elegir carpeta, registrar proyecto y listar proyectos.
+- Distribución: una aplicación local para una usuaria. En desarrollo, Vite sirve la interfaz en loopback. La compilación carga archivos locales. Esta fase debe funcionar sin cuentas, credenciales, Docker, servidor remoto ni base de datos en la nube.
+- Integración posterior: dos adaptadores TypeScript para Claude Agent SDK (@anthropic-ai/claude-agent-sdk) y Codex SDK (@openai/codex-sdk). Se ejecutarán fuera de la interfaz. Los datos de la aplicación serán locales y las solicitudes reales utilizarán la conexión y autenticación propias de cada proveedor.
+- Calidad: Git, Vitest y una prueba de arranque de la aplicación. Reserva Playwright para validar los recorridos de escritorio y Git worktrees para la etapa en que un agente pueda proponer cambios de código.
+
+## Qué implementar ahora
+
+1. Inspecciona la carpeta actual, las herramientas instaladas y el lockfile. Si ya existe un proyecto, integra los cambios respetando su estructura. Indica las versiones elegidas y por qué son compatibles.
+2. Crea una base modular sencilla con interfaz, proceso principal, preload, casos de uso y persistencia. Mantén las dependencias de Electron y SQLite fuera de la lógica de negocio. Evita crear módulos vacíos para funciones futuras.
+3. Implementa registrar y listar proyectos. Guarda identificador, nombre, ruta y fecha de registro. Usa el nombre de la carpeta como valor inicial. Cancelar el selector debe dejar todo como estaba. Volver a elegir la misma carpeta debe abrir el proyecto existente. Considera rutas con espacios, acentos y diferencias de mayúsculas en Windows.
+4. Conecta la pantalla de Proyectos y el selector del centro de control a los datos reales de SQLite. Conserva los ejemplos como datos de demostración separados. Los botones de simulación deben funcionar sin invocar a ningún proveedor.
+5. Añade scripts npm para desarrollo, tipos, pruebas y compilación. Ejecuta las comprobaciones disponibles. Verifica la migración sobre una base nueva, la prevención de duplicados y la persistencia tras cerrar y abrir la conexión. Si puedes ejecutar Electron, comprueba también el recorrido desde la ventana.
+6. Deja un README breve con los comandos exactos para PowerShell, la ubicación de los datos y cómo reproducir el recorrido. Al terminar, dime qué implementaste, qué pruebas pasaron, qué verificaste en Windows y qué queda pendiente de comprobar. No publiques ni hagas push en esta sesión.
+
+## Siguiente hito
+
+Deja definido el siguiente corte: modo Manual de solo lectura con una ejecución real, cancelación y resultado verificable; después, el segundo adaptador. Valida por separado autenticación, permisos y eventos de cada SDK. La instalación de una extensión en VS Code no acredita una sesión utilizable desde POLYCORE. A continuación vendrán Comparar, Fusión con síntesis real, Revisión cruzada, Automático y Consejo. El grafo deberá responder a eventos reales de los agentes. Conserva la animación como representación visual del proceso. Evalúa XState, una CLI propia, MCP y GitHub Actions en las etapas que los necesiten. La aprobación humana debe preceder a cualquier modificación de los archivos del proyecto seleccionado.

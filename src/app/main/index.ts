@@ -1,0 +1,53 @@
+// Arranque de main: entorno, esquema propio, endurecimiento, raíz de composición y ventana.
+import { join } from 'node:path';
+import { app, net, session } from 'electron';
+import { compose } from './composition-root';
+import { selectEnvironment } from './environment';
+import { APP_ORIGIN } from './security/app-protocol';
+import { buildCsp, inlineScriptHashes } from './security/csp';
+import { guardWebContents, hardenSession } from './security/hardening';
+import { registerAppSchemePrivileges, serveRendererFromAppScheme } from './security/register-protocol';
+import { originOf } from './ipc/sender';
+import { createMainWindow } from './window';
+
+const environment = selectEnvironment({
+  isPackaged: app.isPackaged,
+  env: process.env,
+  localAppData: process.env['LOCALAPPDATA'],
+});
+if (environment.userDataDir) app.setPath('userData', environment.userDataDir);
+
+// En desarrollo, el renderer lo sirve Vite en loopback; la variable se ignora en la aplicación empaquetada.
+const devUrl = (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) || undefined;
+const devOrigin = devUrl ? originOf(devUrl) : null;
+const allowedOrigins = devOrigin ? [devOrigin] : [APP_ORIGIN];
+
+registerAppSchemePrivileges();
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  guardWebContents((url) => allowedOrigins.includes(originOf(url) ?? ''));
+
+  void app.whenReady().then(async () => {
+    // En desarrollo, la CSP admite por hash los scripts inline que sirve Vite en loopback (React Refresh).
+    const csp =
+      devUrl && devOrigin
+        ? buildCsp('development', devOrigin, inlineScriptHashes(await (await net.fetch(devUrl)).text()))
+        : buildCsp('production');
+    hardenSession(session.defaultSession, csp);
+    serveRendererFromAppScheme(join(__dirname, '../renderer'), buildCsp('production'));
+    const composition = compose(environment, allowedOrigins);
+
+    const window = createMainWindow({
+      preloadPath: join(__dirname, '../preload/index.js'),
+      devTools: !app.isPackaged,
+    });
+    composition.trusted.windowIds.add(window.webContents.id);
+    window.on('closed', () => composition.trusted.windowIds.clear());
+    void window.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
+  });
+
+  app.on('second-instance', () => undefined);
+  app.on('window-all-closed', () => app.quit());
+}
