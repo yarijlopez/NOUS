@@ -2,6 +2,12 @@
 
 Entrega incremental del 31 de diciembre de 2026 en la rama de Terminal. Complementa [Terminal Arctic](./Terminal-Arctic.md). Las entregas M0 a M3 siguen abiertas.
 
+## Nueva tarea
+
+Con un proyecto activo, «Nueva tarea» y «Preparar consulta» en el Centro de control abren el mismo asistente de texto sin iniciar una terminal. Empieza en modo Manual y permite cambiar el plan y el presupuesto. El borrador se descarta al cerrar y no incluye archivos, notas ni la salida de una consola. La vista previa conserva la estructura del código y muestra los destinatarios, el presupuesto y el estado de los perfiles. El envío requiere confirmación explícita y la autorización del proveedor. Las demostraciones siguen separadas.
+
+La prueba de Electron con dos proyectos cubre ambos accesos, el foco al abrir y cerrar con el teclado, el bloqueo del envío en pruebas y los dos temas. El alcance de RF-MODE-004 sigue limitado a texto. La [validación de proveedores](../poc/PoC-04-05-advisor.md) continúa abierta.
+
 ## Consumo por proyecto
 
 En Configuración, con un proyecto seleccionado, se pueden indicar máximos de tokens para el proyecto por día UTC, para cada proveedor por día y para cada turno. Dejar un campo en blanco desactiva únicamente ese tope. El aviso se configura como porcentaje de cada límite. La consulta mantiene además su propio presupuesto. Guardar exige confirmación nativa y se verifica la versión. Una propuesta anterior al cambio pierde validez.

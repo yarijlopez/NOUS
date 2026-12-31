@@ -390,6 +390,9 @@
 .destino svg {
   color: var(--color-success);
 }
+.revision .preview-question {
+  white-space: pre-wrap;
+}
 .revision p {
   font-size: 13px;
   font-weight: 560;

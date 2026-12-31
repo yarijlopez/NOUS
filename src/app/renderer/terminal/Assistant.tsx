@@ -6,6 +6,7 @@ import type {
   Preview,
   Reply,
 } from '../../../shared/contracts/ipc/consultations';
+import { t } from '../i18n/es';
 import { Glyph } from './Glyph';
 import { Nucleo } from './Inicio';
 import { Orbita } from './Orbita';
@@ -27,6 +28,7 @@ interface Props {
   attachment: { text: string } | undefined;
   setAttachment: (value: { text: string } | undefined) => void;
   sending: (value: boolean) => void;
+  task?: { name: string };
   reviewPatch: (text: string) => void;
   selection: () => string;
 }
@@ -56,6 +58,7 @@ export function Assistant({
   selection,
   sending,
   reviewPatch,
+  task,
 }: Props) {
   const [provider, setProvider] = useState<AdvisorProvider>('codex');
   const [mode, setMode] = useState<Draft['mode']>('manual');
@@ -164,10 +167,21 @@ export function Assistant({
     statuses.every((s) => s.available);
   const tip = preview && localTip(preview.question + ' ' + preview.selection);
   return (
-    <section aria-label="Asistente de NOUS" ref={body} className={'asistente ' + color} id="asistente">
+    <section
+      aria-label="Asistente de NOUS"
+      ref={body}
+      className={'asistente ' + color}
+      id={task ? 'task-assistant' : 'asistente'}
+    >
       <div className="ai-top">
         <Nucleo />
-        <h2>{reply && mode === 'comparar' ? 'Comparar respuestas' : 'Asistente de NOUS'}</h2>
+        <h2>
+          {reply && mode === 'comparar'
+            ? 'Comparar respuestas'
+            : task
+              ? t('accion.nuevaTarea')
+              : 'Asistente de NOUS'}
+        </h2>
         {!preview ? (
           <div className="model" title="Elegir proveedor">
             <Glyph name={color} size={15} />
@@ -197,7 +211,13 @@ export function Assistant({
             Nueva consulta
           </button>
         )}
-        <button className="tool" title="Cerrar asistente" aria-label="Cerrar asistente" onClick={close}>
+        <button
+          className="tool"
+          title="Cerrar asistente"
+          aria-label="Cerrar asistente"
+          disabled={!!task && !!busy}
+          onClick={close}
+        >
           <Glyph name="close" size={15} />
         </button>
       </div>
@@ -211,11 +231,21 @@ export function Assistant({
                 <p>Pregunta por un comando o selecciona una parte de la salida para analizarla.</p>
               </div>
             )}
-            {question && (
+            {task && (
+              <div className="intro">
+                <strong>{t('tarea.contexto', { nombre: task.name })}</strong>
+                {t('tarea.entrada')}
+              </div>
+            )}
+            {(task || question) && (
               <div className="config-consulta">
                 <label>
                   Modo{' '}
-                  <select value={mode} onChange={(e) => setMode(e.target.value as Draft['mode'])}>
+                  <select
+                    disabled={!!busy}
+                    value={mode}
+                    onChange={(e) => setMode(e.target.value as Draft['mode'])}
+                  >
                     {Object.entries(options).map(([v, label]) => (
                       <option value={v} key={v}>
                         {label}
@@ -229,6 +259,7 @@ export function Assistant({
                     type="number"
                     min={256}
                     max={256000}
+                    disabled={!!busy}
                     value={budget || ''}
                     onChange={(e) => setBudget(Number(e.target.value))}
                   />
@@ -245,13 +276,16 @@ export function Assistant({
               <textarea
                 ref={input}
                 aria-label="Pregunta a NOUS"
-                id="question"
+                id={task ? 'task-question' : 'question'}
+                disabled={!!busy}
                 spellCheck={false}
                 rows={2}
                 maxLength={4000}
                 value={question}
                 onChange={(e) => ask(e.target.value)}
-                placeholder={full ? 'Pregunta a NOUS…' : '¿Qué quieres hacer en la terminal?'}
+                placeholder={
+                  task ? t('tarea.ejemplo') : full ? 'Pregunta a NOUS…' : '¿Qué quieres hacer en la terminal?'
+                }
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
@@ -260,36 +294,40 @@ export function Assistant({
                 }}
               />
               <div>
-                <button
-                  className={'attach' + (attached ? ' selected' : '')}
-                  disabled={!!busy}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    const text = selection();
-                    if (attached) {
-                      setAttachment(undefined);
-                      report('');
-                    } else if (text) {
-                      setAttachment({ text });
-                      report('');
-                    } else report('Selecciona texto en la consola y pulsa Analizar selección.');
-                  }}
-                >
-                  <Glyph name={attached ? 'pin' : 'lock'} size={13} />
-                  {attached ? 'Quitar selección' : 'Solo tu pregunta'}
-                </button>
+                {task ? (
+                  <span>{t('tarea.salto')}</span>
+                ) : (
+                  <button
+                    className={'attach' + (attached ? ' selected' : '')}
+                    disabled={!!busy}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      const text = selection();
+                      if (attached) {
+                        setAttachment(undefined);
+                        report('');
+                      } else if (text) {
+                        setAttachment({ text });
+                        report('');
+                      } else report('Selecciona texto en la consola y pulsa Analizar selección.');
+                    }}
+                  >
+                    <Glyph name={attached ? 'pin' : 'lock'} size={13} />
+                    {attached ? 'Quitar selección' : 'Solo tu pregunta'}
+                  </button>
+                )}
                 <button
                   className="revisar"
-                  aria-label="Revisar consulta"
-                  title="Revisar consulta"
+                  aria-label={t('tarea.revisar')}
+                  title={t('tarea.revisar')}
                   disabled={!!busy || !question.trim() || budget < 256 || budget > 256000}
                   onClick={() => void prepare()}
                 >
-                  <Glyph name="enviar" />
+                  {task ? t('tarea.revisar') : <Glyph name="enviar" />}
                 </button>
               </div>
             </div>
-            {!question && (
+            {!task && !question && (
               <div className="ideas">
                 {ideas.map(([icon, label, text]) => (
                   <button
@@ -311,7 +349,7 @@ export function Assistant({
           <div className="revision">
             <div className="historia">
               <strong>{reply ? 'Tu consulta' : 'Vista previa · ' + options[preview.mode]}</strong>
-              <p>{preview.question}</p>
+              <p className="preview-question">{preview.question}</p>
               {preview.selection && <pre>{preview.selection}</pre>}
               {preview.omittedLines > 0 && (
                 <p>
@@ -324,8 +362,9 @@ export function Assistant({
               )}
               <small>
                 {preview.providers.map(agentName).join(' + ')} · ≈ {preview.estimatedInput} tokens de texto
-                por envío, sin instrucciones ni respuestas. Hasta {preview.calls} envíos · límite{' '}
-                {preview.budgetTokens}
+                por envío, sin instrucciones ni respuestas.{' '}
+                {preview.calls === 1 ? t('tarea.unEnvio') : t('tarea.envios', { n: preview.calls })} · límite{' '}
+                {preview.budgetTokens.toLocaleString('es-MX')}
               </small>
               <p>
                 Plan base · ≈ {preview.estimate.base.toLocaleString('es-MX')} tokens con instrucciones y

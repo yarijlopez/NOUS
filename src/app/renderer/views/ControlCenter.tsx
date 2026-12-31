@@ -1,10 +1,11 @@
 // Centro de control (RF-STUDIO-002). En M0 las ejecuciones son demostraciones con agentes simulados, etiquetadas
-// como simulación (RN-021); el estado mostrado procede siempre de main. La tarea real llega en M1.
+// como simulación (RN-021); el estado mostrado procede siempre de main. La consulta de texto se abre en un diálogo independiente.
+import { TaskContext } from '../shell/TaskContext';
 import { requestGit } from '../state/git-info';
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import { useContext, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 import type { GitInfoView, ModeId, RunPhaseName, RunStateName } from '../../../shared/contracts/ipc/channels';
 import { Icon } from '../components/Icon';
-import { EmptyState, Panel, Pill, SimulationTag, Unavailable, ViewHeader } from '../components/ui';
+import { EmptyState, Panel, Pill, SimulationTag, ViewHeader } from '../components/ui';
 import { t } from '../i18n/es';
 import { NeuralMap, type NeuralMapAgent, type NeuralMapRun } from '../neural-map/NeuralMap';
 import type { VisualPhase } from '../neural-map/engine';
@@ -130,6 +131,7 @@ function ActiveProject() {
           <div className="mt-2">
             <GitSummary key={project.id} projectId={project.id} />
           </div>
+          <ProjectQuery />
         </div>
       ) : (
         <EmptyState icon="folder" title={t('barra.sinProyecto')}>
@@ -144,6 +146,23 @@ function ActiveProject() {
         </EmptyState>
       )}
     </Panel>
+  );
+}
+
+function ProjectQuery() {
+  const launch = useContext(TaskContext);
+  return (
+    <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-4">
+      <span className="text-sm text-muted">{t('tarea.leer')}</span>
+      <button
+        type="button"
+        disabled={!launch}
+        onClick={launch ?? undefined}
+        className="min-h-8 rounded-control bg-accent-soft px-3 py-1 text-sm font-semibold text-accent-ink disabled:opacity-60"
+      >
+        {t('tarea.preparar')}
+      </button>
+    </div>
   );
 }
 
@@ -275,21 +294,6 @@ function Demo() {
           {t('demo.iniciar')}
         </button>
         {reason ? <p className="text-sm text-muted">{reason}</p> : null}
-      </div>
-      <div className="mt-5 border-t border-line pt-4">
-        <div className="flex items-center justify-between">
-          <label htmlFor="composer" className="text-sm text-muted">
-            {t('demo.tareaReal')}
-          </label>
-          <Unavailable delivery="M1" />
-        </div>
-        <textarea
-          id="composer"
-          disabled
-          rows={2}
-          placeholder={t('demo.tareaReal.ejemplo')}
-          className="mt-2 w-full resize-none rounded-composer border border-line bg-sub p-3 text-base text-ink placeholder:text-faint disabled:opacity-70"
-        />
       </div>
     </Panel>
   );

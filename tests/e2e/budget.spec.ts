@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
-test('[RF-PROJ-010] [RF-CORTEX-009] [RF-MEMORY-002] respeta la confirmación y aísla el límite entre dos proyectos', async () => {
+test('[RF-MODE-004] [RF-PROJ-010] [RF-CORTEX-009] [RF-MEMORY-002] respeta la confirmación y aísla el límite entre dos proyectos', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   const run = createTestRun('nous-budget-');
   const app = await electron.launch({ args: [REPO], env: run.env() });
@@ -100,6 +100,35 @@ test('[RF-PROJ-010] [RF-CORTEX-009] [RF-MEMORY-002] respeta la confirmación y a
     expect(previous.ok).toBe(false);
     await page.locator('[data-view=configuracion]').click();
     await expect(daily).toHaveValue('');
+    await page.locator('[data-view=control]').click();
+    await page.getByRole('button', { name: 'Nueva tarea', exact: true }).click();
+    const task = page.getByRole('dialog', { name: 'Nueva tarea de solo lectura' });
+    await expect(task.getByText('Beta · Solo lectura')).toBeVisible();
+    const ask = task.getByRole('textbox', { name: 'Pregunta a NOUS' });
+    await expect(ask).toBeFocused();
+    await ask.fill(
+      'Revisa esta función. ¿Qué casos límite debería probar?\n\nconst total = (items) => items.reduce((a, b) => a + b)',
+    );
+    await expect(task.getByRole('combobox', { name: /Modo/ })).toHaveValue('manual');
+    await expect(task.getByRole('button', { name: 'Revisar consulta' })).toBeInViewport({ ratio: 1 });
+    await page.screenshot({ path: join(captures, 'tarea.png') });
+    await task.getByRole('button', { name: 'Revisar consulta' }).click();
+    await expect(task.getByText(/El entorno no admite conexiones reales/).first()).toBeVisible();
+    await expect(task.getByRole('button', { name: 'Confirmar envío' })).toBeDisabled();
+    await page.screenshot({ path: join(captures, 'tarea-previa.png') });
+    await page.keyboard.press('Escape');
+    await expect(task).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Nueva tarea', exact: true })).toBeFocused();
+    await page.getByTestId('theme-toggle').click();
+    await page.getByRole('button', { name: 'Preparar consulta' }).click();
+    await expect(ask).toHaveValue('');
+    await task.getByRole('combobox', { name: /Modo/ }).selectOption('comparar');
+    await expect(task.getByRole('button', { name: 'Revisar consulta' })).toBeDisabled();
+    await page.screenshot({ path: join(captures, 'tarea-oscuro.png') });
+    await task.getByRole('button', { name: 'Cerrar asistente' }).click();
+    await expect(task).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Preparar consulta' })).toBeFocused();
+    await page.locator('[data-view=configuracion]').click();
     await page.getByTestId('sidebar-projects').getByRole('button', { name: 'Alfa' }).click();
     await expect(daily).toHaveValue('800');
   } finally {

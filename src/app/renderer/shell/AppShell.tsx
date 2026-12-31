@@ -14,10 +14,12 @@ import { Pill, Toast } from '../components/ui';
 import { t, type MessageKey } from '../i18n/es';
 import { actions, clearNotice, useStore } from '../state/store';
 import { useAppliedPreferences, useEffectiveTheme } from './preferences';
+import { TaskContext } from './TaskContext';
 import { ControlCenter } from '../views/ControlCenter';
 import { Projects } from '../views/Projects';
 
 import { useTerminalDock, TerminalToggle } from '../terminal/Dock';
+const NewTask = lazy(() => import('../views/NewTask'));
 const Terminal = lazy(() => import('../terminal/Terminal'));
 const PatchReview = lazy(() => import('../views/PatchReview'));
 function PatchDialog({ projectId, text, close }: { projectId: string; text: string; close: () => void }) {
@@ -120,7 +122,7 @@ function SidebarProjects() {
   );
 }
 
-function Sidebar({ view }: { view: ViewId }) {
+function Sidebar({ view, create }: { view: ViewId; create: (() => void) | undefined }) {
   const info = useStore((s) => s.info);
   return (
     <aside className="sticky top-0 z-10 flex h-dvh flex-col border-r border-line bg-side px-3.5 pb-[17px] pt-[25px] backdrop-blur-[26px]">
@@ -136,9 +138,10 @@ function Sidebar({ view }: { view: ViewId }) {
 
       <button
         type="button"
-        disabled
-        title={t('estado.disponibleEn', { entrega: 'M1' })}
-        className="mt-6 flex items-center justify-center gap-2 rounded-primary border border-[#b5e8ff80] bg-[linear-gradient(120deg,#dcf5ff,#94dfff_60%,#82cdeb)] px-4 py-2.5 text-base font-[650] text-button-ink opacity-55 shadow-[var(--shadow-primary)]"
+        disabled={!create}
+        onClick={create}
+        title={create ? t('tarea.abrir') : t('tarea.proyecto')}
+        className="mt-6 flex items-center justify-center gap-2 rounded-primary border border-[#b5e8ff80] bg-[linear-gradient(120deg,#dcf5ff,#94dfff_60%,#82cdeb)] px-4 py-2.5 text-base font-[650] text-button-ink disabled:opacity-55 shadow-[var(--shadow-primary)]"
       >
         <Icon name="plus" size={16} />
         {t('accion.nuevaTarea')}
@@ -271,7 +274,7 @@ function Topbar({
           type="button"
           disabled={!project}
           onClick={review}
-          title={project ? 'Revisar una propuesta de cambios' : 'Selecciona un proyecto'}
+          title={project ? 'Revisar una propuesta de cambios' : t('tarea.proyecto')}
           className="flex h-[34px] items-center gap-1.5 rounded-control border border-line px-2.5 text-sm text-ink hover:bg-sub disabled:opacity-60"
         >
           <Icon name="shield" size={16} />
@@ -304,12 +307,15 @@ export function AppShell() {
     (s) => s.terminalProjects?.projects.find((p) => p.id === s.terminalProjects?.activeProjectId) ?? null,
   );
   const activeId = useStore((s) => s.projects?.activeProjectId);
+  const [task, setTask] = useState<string>();
+  const launch = activeId && project?.id === activeId ? () => setTask(activeId) : null;
   const [patch, openPatch] = useState<{ id: string; text: string }>();
   const review = (text: string) => {
     if (activeId && activeId === project?.id) openPatch({ id: activeId, text });
   };
   useEffect(() => {
     openPatch(undefined);
+    setTask(undefined);
   }, [activeId]);
   const [seen, markSeen] = useState(false);
   useEffect(() => {
@@ -328,7 +334,7 @@ export function AppShell() {
 
   return (
     <div className="grid h-full grid-cols-[228px_minmax(0,1fr)] max-[1250px]:grid-cols-[208px_minmax(0,1fr)]">
-      <Sidebar view={active.id} />
+      <Sidebar view={active.id} create={launch ?? undefined} />
       <div
         className="studio"
         data-dock={dock.full ? 'full' : dock.visible ? 'on' : 'off'}
@@ -340,7 +346,9 @@ export function AppShell() {
         <main data-page={view} ref={main} className="mx-auto w-full max-w-[1600px] flex-1 px-[26px] py-6">
           <Suspense fallback={<p className="text-md text-muted">{t('cargando')}</p>}>
             <div key={active.id} className="arctic-enter">
-              <Active />
+              <TaskContext.Provider value={launch}>
+                <Active />
+              </TaskContext.Provider>
             </div>
           </Suspense>
         </main>
@@ -350,6 +358,17 @@ export function AppShell() {
           </Suspense>
         )}
       </div>
+      {task && task === activeId && project && project.id === activeId && (
+        <Suspense fallback={null}>
+          <NewTask
+            key={task}
+            name={project.name}
+            projectId={task}
+            review={review}
+            close={() => setTask(undefined)}
+          />
+        </Suspense>
+      )}
       {patch && patch.id === activeId && (
         <PatchDialog projectId={patch.id} text={patch.text} close={() => openPatch(undefined)} />
       )}
