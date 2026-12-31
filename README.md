@@ -4,7 +4,7 @@
 
 NOUS es una aplicación de escritorio local para Windows 11 que orquesta varios agentes de IA de programación —Claude Code, Codex y METIS— sobre los proyectos de su usuaria. Los agentes trabajan por separado o colaboran en seis modos, bajo supervisión humana, con contexto preparado de forma selectiva y con controles de seguridad verificables.
 
-> **Estado:** en desarrollo temprano. Existe el esqueleto inicial de la entrega M0 (Fundación). **Ningún agente real está integrado todavía.** La sección [Estado actual](#estado-actual) detalla qué funciona hoy.
+> **Estado:** en desarrollo temprano. La entrega M0 (Fundación) está implementada, pero **no completada**: faltan el aprovisionamiento de PostgreSQL, las pruebas que dependen de él y la revisión. **Ningún agente real está integrado todavía.** La sección [Estado actual](#estado-actual) detalla qué funciona hoy.
 
 ---
 
@@ -79,7 +79,8 @@ Cada módulo tiene capas `domain`, `application` e `infrastructure`, con puertos
 | Validación | Zod | 4.6.7 |
 | Pruebas | Vitest · Playwright (`_electron`) | 5.1.2 · 1.65.2 |
 | Calidad | ESLint · typescript-eslint · Prettier · Gitleaks | 10.16.0 · 8.75.0 · 3.10.2 · 8.30.1 |
-| Persistencia | PostgreSQL 17 local · Drizzle ORM · `pg` | Se incorporan durante M0 |
+| Persistencia | PostgreSQL 17 local · Drizzle ORM · `pg` · Drizzle Kit | 17.11 · 0.45.4 · 8.23.1 · 0.31.11 |
+| Tipografías | Inter, Space Grotesk y JetBrains Mono (`@fontsource-variable`, OFL-1.1) | 5.3.1 |
 
 Las versiones están fijadas en `package-lock.json`. Su justificación está en [`docs/poc/PoC-01-02-03.md`](docs/poc/PoC-01-02-03.md).
 
@@ -89,19 +90,22 @@ Las versiones están fijadas en `package-lock.json`. Su justificación está en 
 NOUS/
 ├── src/
 │   ├── shared/            # kernel (Result, errores E-*) y contratos IPC con Zod
-│   ├── modules/           # módulos hexagonales (hoy: confirmaciones sensibles de Sentinel)
+│   ├── modules/           # módulos hexagonales: core, memory, nexus y sentinel en M0
 │   └── app/
-│       ├── main/          # arranque, raíz de composición, gateway IPC, CSP, esquema nous://
+│       ├── main/          # arranque, raíz de composición, gateway IPC, CSP, esquema nous://, servicios
+│       ├── hosts/         # procesos auxiliares (agent-host en utilityProcess)
 │       ├── preload/       # puente mínimo con contextBridge
-│       └── renderer/      # NOUS Studio: shell, siete vistas y tokens Arctic Glass
-├── tests/e2e/             # pruebas E2E con Playwright sobre Electron
+│       └── renderer/      # NOUS Studio: shell, siete vistas, tokens Arctic Glass y mapa neuronal
+├── db/migrations/         # migraciones SQL versionadas de Memory
+├── tests/                 # unit/, integration/ (PostgreSQL en nous_test), e2e/ y bench/ (BM-04)
 ├── tools/
 │   ├── arch/              # verificador de dependencias y ciclos
 │   ├── skills/            # sincronización y validación de las Skills de desarrollo
 │   ├── secrets/           # escaneo local de secretos
 │   ├── docs/              # integridad de los documentos rectores
-│   └── db/                # comprobación de PostgreSQL y aprovisionamiento revisable (no ejecutado)
-├── docs/                  # requisitos, arquitectura, modelo de dominio, seguridad, diseño, normas y PoC
+│   ├── trace/             # trazabilidad de requisitos P1 sin prueba
+│   └── db/                # comprobación de PostgreSQL y aprovisionamiento de nous_dev y nous_test
+├── docs/                  # requisitos, arquitectura, modelo de dominio, seguridad, diseño, normas, PoC y entregas
 ├── .agents/skills/        # 11 Skills de desarrollo (fuente única)
 ├── .claude/skills/        # réplica generada para Claude Code
 └── .github/workflows/     # CI manual (workflow_dispatch)
@@ -113,7 +117,7 @@ NOUS/
 - Node.js 24.19 o posterior dentro de la línea 24, con npm 11.
 - Git.
 - No hacen falta Visual Studio Build Tools ni herramientas globales.
-- PostgreSQL 17 no es necesario para el esqueleto actual. Lo será al incorporar Memory en M0.
+- PostgreSQL 17 local (`127.0.0.1:5432`). Sin las bases aprovisionadas, NOUS arranca en modo degradado y lo indica en la barra superior. El aprovisionamiento de `nous_dev` y `nous_test` se describe en [`tools/db/provision/README.md`](tools/db/provision/README.md).
 
 ## Instalación y ejecución
 
@@ -129,28 +133,31 @@ npm start              # ejecuta la compilación
 |---|---|
 | `npm run dev` | Desarrollo con el servidor de Vite y recarga en caliente |
 | `npm run verify` | Formato, lint, tipos, arquitectura, pruebas unitarias, Skills, secretos e integridad documental |
+| `npm run test:integration` | Pruebas de integración; las de PostgreSQL usan `nous_test` y se omiten si no está aprovisionada |
 | `npm run test:e2e` | Pruebas E2E con Playwright (requiere `npm run build`) |
+| `npm run bench` | Benchmark BM-04 del mapa neuronal |
+| `npm run trace` | Requisitos P1 de la entrega sin prueba (RNF-QUAL-001) |
 | `npm run package` | Genera la aplicación empaquetada en `dist/packages/win-unpacked/NOUS.exe` |
 
 `npm run dev` y `npm start` usan el entorno de desarrollo, cuyos datos se guardan en `%LOCALAPPDATA%\NOUS\entornos\dev\`. La aplicación empaquetada usa el entorno de uso cotidiano. Electron descarga su binario oficial la primera vez que se ejecuta.
 
 ## Estado actual
 
-**Disponible en el esqueleto de M0:**
+**Implementado en M0** (detalle y cobertura en [`docs/entregas/M0/`](docs/entregas/M0/ESTADO.md)):
 
-- Aplicación Electron con React, TypeScript estricto y Tailwind CSS.
-- Identidad NOUS y Arctic Glass, con temas claro y oscuro y movimiento reducido.
-- Las siete vistas: Centro de control, Proyectos, Agentes, Flujos de trabajo, Skills, Historial y Configuración. Las funciones aún no disponibles aparecen marcadas con su entrega.
-- Gateway IPC con validación del remitente, esquemas Zod y límite de frecuencia.
-- Servicio de confirmaciones sensibles con diálogo nativo y token de un solo uso. Tiene pruebas, pero todavía no hay acciones sensibles que lo usen.
-- Diagnóstico del sistema leído desde `main`.
-- Verificador de arquitectura, Skills de desarrollo validadas, 45 pruebas unitarias y 7 pruebas E2E.
+- Las siete vistas con Arctic Glass, temas claro y oscuro, movimiento reducido y tipografías empaquetadas.
+- Centro de control con el estado real del sistema, sin métricas inventadas, y una demostración con agentes **simulados** y deterministas en los seis modos.
+- Registro de proyectos con el diálogo nativo, proyecto activo, estado de Git de solo lectura y desregistro confirmado que no borra archivos.
+- Persistencia en PostgreSQL 17 con entornos separados, `EnvironmentGuard`, migraciones versionadas y 9 tablas de M0. Preferencias persistentes.
+- Máquina de estados de las ejecuciones y contrato neutral de agentes, con un `agent-host` aislado en `utilityProcess`.
+- Auditoría encadenada de solo anexado, redacción de secretos, registros con rotación, temporales controlados y confirmaciones nativas de un solo uso.
+- Mapa neuronal en Canvas para N agentes: fusión, mezcla y separación ligadas a las fases reales.
+- 197 pruebas unitarias, 11 de integración, 18 E2E y un benchmark. Las pruebas que necesitan `nous_test` se omiten, con su motivo, mientras no esté aprovisionada.
 
 **Todavía no implementado:**
 
-- Integración con Claude Code, Codex o METIS.
-- Ejecución de tareas, modos de colaboración, terminal y mapa neuronal animado.
-- Persistencia en PostgreSQL, registro de proyectos, memoria, aprendizaje continuo y Skills administradas.
+- Integración con Claude Code, Codex o METIS, y ejecución de tareas reales (desde M1).
+- Terminal, aprendizaje continuo y Skills administradas.
 
 Resultados de las pruebas de concepto: [`docs/poc/PoC-01-02-03.md`](docs/poc/PoC-01-02-03.md).
 
@@ -181,9 +188,8 @@ El modelo de amenazas completo está en [`docs/SECURITY.md`](docs/SECURITY.md).
 ## Limitaciones actuales
 
 - Solo funciona en Windows 11; macOS y Linux quedan para después del MVP.
-- Todavía no hay agentes reales, base de datos ni persistencia de preferencias.
-- La validación de `safeStorage` está incompleta: faltan el cambio de contraseña de Windows, el acceso desde otra cuenta y su uso con PostgreSQL.
-- Las fuentes tipográficas aún no están empaquetadas; se usan las del sistema.
+- Todavía no hay agentes reales: la demostración usa agentes simulados.
+- PoC-03 (`safeStorage`) sigue abierta: sus casos automáticos se ejecutan al aprovisionar, y el cambio de contraseña de Windows y el acceso desde otra cuenta son manuales y están pendientes.
 - El paquete de Windows se genera como carpeta, sin instalador ni firma.
 - La CI solo se ejecuta a mano.
 - Las herramientas de empaquetado (electron-builder 26) arrastran avisos de seguridad conocidos sin corrección compatible. No afectan a la aplicación empaquetada; el análisis está en [`docs/publicacion/PUBLICACION.md`](docs/publicacion/PUBLICACION.md).

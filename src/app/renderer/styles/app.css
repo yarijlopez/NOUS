@@ -26,7 +26,7 @@
   --color-focus: #165b82;
   --color-success: #187653;
   --color-success-soft: #def4e9;
-  --color-warning: #96620c;
+  --color-warning: #8a5a0a;
   --color-warning-soft: #f9eccc;
   --color-approval: #96620c;
   --color-danger: #ad3c57;
@@ -37,11 +37,19 @@
   --color-agent-codex: #0b6f94;
   --color-agent-metis: #5b45c2;
   --color-transparent: transparent;
+  /* §7.2 panel del mapa neuronal: oscuro en los dos temas, como en el prototipo */
+  --color-map: #08111c;
+  --color-map-line: #34475b;
+  --color-map-ink: #eaf4fb;
+  --color-map-muted: #a0b1c5;
+  --color-map-approval: #ffc78d;
+  --color-map-running: #98e1ff;
+  --color-map-running-halo: rgba(152, 225, 255, 0.25);
 
-  /* §4.5 tipografía: sin fuentes remotas; las empaquetadas quedan pendientes (S-09) */
-  --font-sans: Inter, 'Segoe UI', system-ui, sans-serif;
-  --font-display: 'Space Grotesk', Inter, 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', Consolas, monospace;
+  /* §4.5 tipografía: empaquetadas con su licencia OFL-1.1 (S-09); sin fuentes remotas */
+  --font-sans: 'Inter Variable', Inter, 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Space Grotesk Variable', 'Inter Variable', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', Consolas, monospace;
   --text-2xs: 10px;
   --text-xs: 11px;
   --text-sm: 12px;

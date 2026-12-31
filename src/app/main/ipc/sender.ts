@@ -4,6 +4,8 @@ export interface SenderFacts {
   readonly webContentsId: number;
   readonly frameUrl: string | null;
   readonly isMainFrame: boolean;
+  /** Identificador estable del marco remitente (WebFrameMain.frameToken); vincula las confirmaciones. */
+  readonly frameToken?: string;
 }
 
 export interface TrustedSenders {

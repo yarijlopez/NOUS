@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1796850436405,
+      "tag": "0000_m0_memoria",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796850446244,
+      "tag": "0001_m0_ejecuciones_auditoria",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796850461287,
+      "tag": "0002_m0_privilegios_y_proteccion",
+      "breakpoints": true
+    }
+  ]
+}

@@ -4,5 +4,11 @@
     "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "types": ["node"]
   },
-  "include": ["tests/e2e/**/*.ts", "src/app/renderer/env.d.ts", "playwright.config.ts"]
+  "include": [
+    "tests/e2e/**/*.ts",
+    "tests/bench/**/*.spec.ts",
+    "src/app/renderer/env.d.ts",
+    "playwright.config.ts",
+    "playwright.bench.config.ts"
+  ]
 }

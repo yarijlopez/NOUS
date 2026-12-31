@@ -1,15 +1,16 @@
 // Skills (RF-STUDIO-006, M3).
 import { EmptyState, Panel, Unavailable, ViewHeader } from '../components/ui';
+import { t } from '../i18n/es';
 
 export default function Skills() {
   return (
     <>
-      <ViewHeader icon="layers" eyebrow="Skills" title="Skills">
-        Skills administradas por NOUS, su estado y su procedencia.
+      <ViewHeader icon="layers" eyebrow={t('vista.skills')} title={t('vista.skills')}>
+        {t('skills.descripcion')}
       </ViewHeader>
-      <Panel title="Skills administradas" actions={<Unavailable delivery="M3" />}>
-        <EmptyState icon="layers" title="Sin Skills administradas">
-          La administración de Skills para los agentes llega en M3.
+      <Panel title={t('skills.administradas')} actions={<Unavailable delivery="M3" />}>
+        <EmptyState icon="layers" title={t('skills.vacio.titulo')}>
+          {t('skills.vacio.texto')}
         </EmptyState>
       </Panel>
     </>

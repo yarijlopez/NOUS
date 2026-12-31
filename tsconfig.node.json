@@ -11,6 +11,11 @@
     "src/app/preload/**/*.ts",
     "electron.vite.config.ts",
     "vitest.config.mts",
-    "tests/unit/**/*.ts"
+    "tests/unit/**/*.ts",
+    "src/app/hosts/**/*.ts",
+    "tests/support/**/*.ts",
+    "tests/integration/**/*.ts",
+    "drizzle.config.ts",
+    "vitest.integration.config.mts"
   ]
 }

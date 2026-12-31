@@ -1,11 +1,30 @@
 // Gateway IPC de main (ARCHITECTURE §12.2): solo canales declarados, remitente validado,
 // entrada y salida validadas con Zod, frecuencia limitada y errores en la envoltura común.
 import type { z } from 'zod';
+import type {
+  ConfirmationContext,
+  ConfirmationOrigin,
+  SensitiveAction,
+} from '../../../modules/sentinel/public';
 import type { IpcChannelName } from '../../../shared/contracts/ipc/channels';
 import { fail, type Result } from '../../../shared/kernel/result';
 import type { SenderFacts } from './sender';
 
 export type ChannelKind = 'consulta' | 'orden' | 'sensible';
+
+export interface HandlerContext {
+  readonly correlationId: string;
+  /** Origen verificado: webContents y marco. Vincula las confirmaciones sensibles. */
+  readonly origin: ConfirmationOrigin;
+}
+
+/** Vínculo de un canal sensible con su acción: el gateway consume el token antes de ejecutar el caso de uso. */
+export interface SensitiveBinding<I> {
+  readonly action: SensitiveAction<unknown>;
+  params(input: I): unknown;
+  context(input: I): ConfirmationContext;
+  token(input: I): string;
+}
 
 export interface ChannelDefinition<I, O> {
   readonly channel: IpcChannelName;
@@ -13,7 +32,20 @@ export interface ChannelDefinition<I, O> {
   readonly input: z.ZodType<I>;
   readonly output: z.ZodType<O>;
   readonly maxPerSecond: number;
-  handle(input: I, ctx: { readonly correlationId: string }): Promise<Result<O>> | Result<O>;
+  readonly sensitive?: SensitiveBinding<I>;
+  handle(input: I, ctx: HandlerContext): Promise<Result<O>> | Result<O>;
+}
+
+/** Puerto mínimo del ConfirmationService de Sentinel que usa el gateway. */
+export interface ConfirmationConsumer {
+  consume<P>(
+    token: string,
+    action: SensitiveAction<P>,
+    params: P,
+    context: ConfirmationContext,
+    origin: ConfirmationOrigin,
+    correlationId: string,
+  ): Result<void>;
 }
 
 export interface IpcRegistrar<E> {
@@ -21,7 +53,13 @@ export interface IpcRegistrar<E> {
 }
 
 export interface GatewayAuditEntry {
-  readonly event: 'remitente_rechazado' | 'entrada_rechazada' | 'frecuencia_excedida' | 'fallo_interno';
+  readonly event:
+    | 'remitente_rechazado'
+    | 'entrada_rechazada'
+    | 'frecuencia_excedida'
+    | 'fallo_interno'
+    | 'confirmacion_rechazada'
+    | 'salida_bloqueada_por_secreto';
   readonly channel: string;
   readonly correlationId: string;
 }
@@ -33,6 +71,10 @@ export interface GatewayDeps<E> {
   readonly audit: (entry: GatewayAuditEntry) => void;
   readonly now: () => number;
   readonly newCorrelationId: () => string;
+  /** Requerido para registrar canales sensibles (ARCHITECTURE §12.2, regla 4). */
+  readonly confirmations?: ConfirmationConsumer;
+  /** Barrera de salida: true si el valor contiene un secreto conocido; la respuesta se bloquea (RF-SENTINEL-001). */
+  readonly containsSecret?: (serialized: string) => boolean;
 }
 
 export interface IpcGateway {
@@ -55,10 +97,11 @@ export function createIpcGateway<E>(deps: GatewayDeps<E>): IpcGateway {
   return {
     channels,
     register<I, O>(def: ChannelDefinition<I, O>): void {
-      if (def.kind === 'sensible') {
-        // Los canales sensibles exigen el ConfirmationService de Sentinel (§12.2, regla 4); aún no hay ninguno.
+      if (def.kind === 'sensible' && (!def.sensitive || !deps.confirmations)) {
+        // Un canal sensible exige el ConfirmationService de Sentinel y su acción vinculada (§12.2, regla 4).
         throw new Error(`El canal sensible ${def.channel} requiere confirmación nativa vinculada`);
       }
+      if (def.kind !== 'sensible' && def.sensitive) throw new Error(`El canal ${def.channel} no es sensible`);
       if (channels.includes(def.channel)) throw new Error(`Canal IPC duplicado: ${def.channel}`);
       channels.push(def.channel);
       deps.registrar.handle(def.channel, async (event, ...args): Promise<Result<O>> => {
@@ -77,11 +120,38 @@ export function createIpcGateway<E>(deps: GatewayDeps<E>): IpcGateway {
           deps.audit({ event: 'entrada_rechazada', channel: def.channel, correlationId });
           return fail('E-VALIDATION', 'La solicitud no tiene el formato esperado.', correlationId);
         }
+        const origin: ConfirmationOrigin = {
+          webContentsId: facts.webContentsId,
+          frameToken: facts.frameToken ?? '',
+        };
+        if (def.sensitive && deps.confirmations) {
+          const s = def.sensitive;
+          const consumed = deps.confirmations.consume(
+            s.token(parsed.data),
+            s.action,
+            s.params(parsed.data),
+            s.context(parsed.data),
+            origin,
+            correlationId,
+          );
+          if (!consumed.ok) {
+            deps.audit({ event: 'confirmacion_rechazada', channel: def.channel, correlationId });
+            return consumed;
+          }
+        }
         try {
-          const result = await def.handle(parsed.data, { correlationId });
+          const result = await def.handle(parsed.data, { correlationId, origin });
           if (result.ok && !def.output.safeParse(result.value).success) {
             deps.audit({ event: 'fallo_interno', channel: def.channel, correlationId });
             return fail('E-VALIDATION', 'La respuesta interna no cumple el contrato.', correlationId);
+          }
+          if (deps.containsSecret?.(JSON.stringify(result))) {
+            deps.audit({ event: 'salida_bloqueada_por_secreto', channel: def.channel, correlationId });
+            return fail(
+              'E-POLICY',
+              'La respuesta contenía un dato protegido y se ha bloqueado.',
+              correlationId,
+            );
           }
           return result;
         } catch {

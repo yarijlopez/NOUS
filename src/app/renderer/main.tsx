@@ -1,6 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppShell } from './shell/AppShell';
+// Tipografías del prototipo empaquetadas (OFL-1.1, verificada en cada paquete; S-09). Sin recursos remotos.
+import '@fontsource-variable/inter/wght.css';
+import '@fontsource-variable/space-grotesk/wght.css';
+import '@fontsource-variable/jetbrains-mono/wght.css';
 import './styles/app.css';
 
 const container = document.getElementById('root');

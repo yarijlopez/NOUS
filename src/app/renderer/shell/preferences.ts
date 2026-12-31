@@ -1,6 +1,7 @@
-// Aplica tema y movimiento en la raíz del documento (DESIGN_SYSTEM §3; RF-UX-002, RF-UX-009).
+// Aplica tema y movimiento en la raíz del documento (DESIGN_SYSTEM §3; RF-UX-002, RF-UX-009) a partir de las
+// preferencias persistidas en main (RF-STUDIO-012).
 import { useEffect, useState } from 'react';
-import { useUi } from '../state/ui-store';
+import { useStore } from '../state/store';
 
 function useMediaQuery(query: string): boolean {
   const [matches, setMatches] = useState(() => window.matchMedia(query).matches);
@@ -14,19 +15,26 @@ function useMediaQuery(query: string): boolean {
 }
 
 export function useEffectiveTheme(): 'light' | 'dark' {
-  const theme = useUi((s) => s.theme);
+  const tema = useStore((s) => s.prefs.tema);
   const systemDark = useMediaQuery('(prefers-color-scheme: dark)');
-  return theme === 'system' ? (systemDark ? 'dark' : 'light') : theme;
+  return tema === 'sistema' ? (systemDark ? 'dark' : 'light') : tema === 'oscuro' ? 'dark' : 'light';
+}
+
+/** Movimiento reducido efectivo: preferencia de NOUS o, si es «sistema», la del sistema operativo. */
+export function useReducedMotion(): boolean {
+  const movimiento = useStore((s) => s.prefs.movimiento);
+  const systemReduced = useMediaQuery('(prefers-reduced-motion: reduce)');
+  return movimiento === 'reducido' || (movimiento === 'sistema' && systemReduced);
 }
 
 export function useAppliedPreferences(): void {
   const effective = useEffectiveTheme();
-  const motion = useUi((s) => s.motion);
+  const reduced = useReducedMotion();
   useEffect(() => {
     document.documentElement.dataset['theme'] = effective;
   }, [effective]);
   useEffect(() => {
-    if (motion === 'reduced') document.documentElement.dataset['motion'] = 'reduced';
+    if (reduced) document.documentElement.dataset['motion'] = 'reduced';
     else delete document.documentElement.dataset['motion'];
-  }, [motion]);
+  }, [reduced]);
 }

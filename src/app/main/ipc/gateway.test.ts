@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import {
+  ConfirmationService,
+  type ConfirmationPrompt,
+  type SensitiveAction,
+} from '../../../modules/sentinel/public';
 import { ok, type Result } from '../../../shared/kernel/result';
 import { createIpcGateway, type GatewayAuditEntry } from './gateway';
 import type { SenderFacts } from './sender';
@@ -45,7 +50,7 @@ describe('gateway IPC', () => {
     expect(await call(trusted, { n: 2 })).toEqual({ ok: true, value: { doubled: 4 } });
   });
 
-  it('[RF-SENTINEL-003] rechaza y audita un remitente no autorizado sin ejecutar el caso de uso', async () => {
+  it('[RF-SENTINEL-003] [RF-SENTINEL-002] rechaza y audita un remitente no autorizado sin ejecutar el caso de uso', async () => {
     let ran = false;
     const { call, audit } = setup((i) => ((ran = true), ok({ doubled: i.n })));
     const r = (await call({ ...trusted, isMainFrame: false }, { n: 1 })) as Result<unknown>;
@@ -56,12 +61,13 @@ describe('gateway IPC', () => {
   });
 
   it.each([[[{ n: 'x' }]], [[{ n: 1, extra: true }]], [[]], [[{ n: 1 }, { n: 2 }]]])(
-    '[RF-SENTINEL-003] rechaza la entrada malformada %j con E-VALIDATION',
+    '[RF-SENTINEL-003] [RF-SENTINEL-002] rechaza y registra la entrada malformada %j con E-VALIDATION',
     async (args) => {
-      const { call } = setup();
+      const { call, audit } = setup();
       const r = (await call(trusted, ...args)) as Result<unknown>;
       expect(r.ok).toBe(false);
       if (!r.ok) expect(r.error.code).toBe('E-VALIDATION');
+      expect(audit.map((a) => a.event)).toEqual(['entrada_rechazada']);
     },
   );
 
@@ -105,5 +111,109 @@ describe('gateway IPC', () => {
         handle: () => ok({}),
       }),
     ).toThrow();
+  });
+
+  describe('canales sensibles', () => {
+    const action: SensitiveAction<{ projectId: string }> = {
+      id: 'proyecto.desregistrar',
+      describe: () => ({ title: 't', message: 'm', detail: 'd' }),
+    };
+    function sensitiveSetup(accept = true) {
+      const listeners = new Map<string, Listener>();
+      const audit: GatewayAuditEntry[] = [];
+      let tokenN = 0;
+      const prompt: ConfirmationPrompt = { confirm: () => Promise.resolve(accept) };
+      const confirmations = new ConfirmationService({
+        prompt,
+        crypto: {
+          sha256: (t) => `h:${t}`,
+          randomToken: () => `token-de-prueba-${String(++tokenN).padStart(4, '0')}`,
+        },
+        clock: { now: () => 0 },
+        audit: () => undefined,
+        ttlMs: 60_000,
+      });
+      let ran = 0;
+      const gateway = createIpcGateway<FakeEvent & { frameToken: string }>({
+        registrar: { handle: (c, l) => listeners.set(c, l as Listener) },
+        senderFacts: (e) => e,
+        isTrusted: (f) => f.webContentsId === 1 && f.isMainFrame,
+        audit: (e) => audit.push(e),
+        now: () => 0,
+        newCorrelationId: () => 'c',
+        confirmations,
+        containsSecret: (t) => t.includes('VALOR-SECRETO-CONOCIDO'),
+      });
+      gateway.register({
+        channel: 'projects.unregister',
+        kind: 'sensible',
+        input: z.object({ projectId: z.string(), confirmationToken: z.string() }).strict(),
+        output: z.object({ done: z.boolean() }).strict(),
+        maxPerSecond: 10,
+        sensitive: {
+          action: action as SensitiveAction<unknown>,
+          params: (i) => ({ projectId: i.projectId }),
+          context: (i) => ({ projectId: i.projectId }),
+          token: (i) => i.confirmationToken,
+        },
+        handle: () => ((ran += 1), ok({ done: true })),
+      });
+      const origin = { webContentsId: 1, frameToken: 'marco-1' };
+      const issue = async (projectId: string) => {
+        const r = await confirmations.request(action, { projectId }, { projectId }, origin, 'c');
+        if (!r.ok) throw new Error('sin token');
+        return r.value.token;
+      };
+      const call = (args: unknown, frameToken = 'marco-1') =>
+        (listeners.get('projects.unregister') as Listener)({ ...trusted, frameToken }, args) as Promise<
+          Result<unknown>
+        >;
+      return { issue, call, audit, ran: () => ran };
+    }
+
+    it('[RF-STUDIO-008] [RN-027] ejecuta solo con un token vinculado y de un solo uso', async () => {
+      const s = sensitiveSetup();
+      const token = await s.issue('p1');
+      expect((await s.call({ projectId: 'p1', confirmationToken: token })).ok).toBe(true);
+      const again = await s.call({ projectId: 'p1', confirmationToken: token });
+      expect(!again.ok && again.error.code).toBe('E-POLICY');
+      expect(s.ran()).toBe(1);
+      expect(s.audit.map((a) => a.event)).toContain('confirmacion_rechazada');
+    });
+
+    it('[RN-027] rechaza un token emitido para otro proyecto o para otro marco', async () => {
+      const s = sensitiveSetup();
+      const t1 = await s.issue('p1');
+      expect((await s.call({ projectId: 'p2', confirmationToken: t1 })).ok).toBe(false);
+      const t2 = await s.issue('p1');
+      expect((await s.call({ projectId: 'p1', confirmationToken: t2 }, 'otro-marco')).ok).toBe(false);
+      expect(s.ran()).toBe(0);
+    });
+  });
+
+  it('[RF-SENTINEL-001] bloquea una respuesta que contiene un secreto conocido', async () => {
+    const listeners = new Map<string, Listener>();
+    const audit: GatewayAuditEntry[] = [];
+    const gateway = createIpcGateway<FakeEvent>({
+      registrar: { handle: (c, l) => listeners.set(c, l) },
+      senderFacts: (e) => e,
+      isTrusted: () => true,
+      audit: (e) => audit.push(e),
+      now: () => 0,
+      newCorrelationId: () => 'c',
+      containsSecret: (t) => t.includes('VALOR-SECRETO-CONOCIDO'),
+    });
+    gateway.register({
+      channel: 'system.getInfo',
+      kind: 'consulta',
+      input: z.object({}).strict(),
+      output: z.object({ v: z.string() }).strict(),
+      maxPerSecond: 5,
+      handle: () => ok({ v: 'x VALOR-SECRETO-CONOCIDO' }),
+    });
+    const r = (await (listeners.get('system.getInfo') as Listener)(trusted, {})) as Result<unknown>;
+    expect(!r.ok && r.error.code).toBe('E-POLICY');
+    expect(JSON.stringify(r)).not.toContain('VALOR-SECRETO');
+    expect(audit[0]?.event).toBe('salida_bloqueada_por_secreto');
   });
 });

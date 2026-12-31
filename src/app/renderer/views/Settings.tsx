@@ -1,36 +1,59 @@
-// Configuración (RF-STUDIO-008): apariencia y diagnóstico reales; el resto, marcado por entrega.
-import { Panel, Unavailable, ViewHeader } from '../components/ui';
-import { uiStore, useUi, type ThemePreference } from '../state/ui-store';
-import { useSystemInfo } from '../state/use-system-info';
+// Configuración (RF-STUDIO-008): apariencia y movimiento persistentes, ritmo de la demostración, políticas en solo
+// lectura (sin opción para desactivar la aprobación obligatoria), almacenamiento y diagnóstico reales.
+import type { Preferences, SystemStatus } from '../../../shared/contracts/ipc/channels';
+import { Icon } from '../components/Icon';
+import { Panel, Pill, Unavailable, ViewHeader } from '../components/ui';
+import { t } from '../i18n/es';
+import { actions, useStore } from '../state/store';
 
-const THEMES: ReadonlyArray<{ id: ThemePreference; label: string }> = [
-  { id: 'system', label: 'Sistema' },
-  { id: 'light', label: 'Claro' },
-  { id: 'dark', label: 'Oscuro' },
-];
-
-const PENDING: ReadonlyArray<{ title: string; delivery: string }> = [
-  { title: 'Presupuestos', delivery: 'M1' },
-  { title: 'Políticas de seguridad', delivery: 'M1' },
-  { title: 'Copias de seguridad', delivery: 'M1' },
-];
-
-function Diagnostics() {
-  const info = useSystemInfo();
-  if (info.status === 'cargando') return <p className="text-md text-muted">Cargando</p>;
-  if (info.status === 'error')
-    return <p className="text-md text-danger">No se pudo leer el diagnóstico ({info.code}).</p>;
-  const rows: Array<[string, string]> = [
-    ['Entorno', info.info.environment],
-    ['Versión de NOUS', info.info.appVersion],
-    ['Contrato IPC', `v${info.info.contractVersion}`],
-    ['Electron', info.info.versions.electron],
-    ['Chromium', info.info.versions.chrome],
-    ['Node.js', info.info.versions.node],
-    ['Plataforma', info.info.platform],
-  ];
+function Choice<K extends keyof Preferences>({
+  name,
+  legend,
+  value,
+  options,
+}: {
+  name: K;
+  legend: string;
+  value: Preferences[K];
+  options: ReadonlyArray<{ id: Preferences[K]; label: string }>;
+}) {
   return (
-    <dl className="grid grid-cols-[180px_1fr] gap-y-2 text-sm" data-testid="diagnostics">
+    <fieldset className="mt-4 first:mt-0">
+      <legend className="mb-2 text-sm text-muted">{legend}</legend>
+      <div role="radiogroup" aria-label={legend} className="flex flex-wrap gap-2">
+        {options.map((o) => (
+          <label
+            key={String(o.id)}
+            className={`flex cursor-pointer items-center gap-2 rounded-control border px-[13px] py-2.5 text-md font-[650] ${
+              value === o.id
+                ? 'border-accent bg-accent-soft text-accent-ink'
+                : 'border-line bg-panel text-muted'
+            }`}
+          >
+            <input
+              type="radio"
+              name={String(name)}
+              value={String(o.id)}
+              checked={value === o.id}
+              onChange={() => actions.setPref(name, o.id)}
+              className="accent-[var(--color-accent)]"
+            />
+            {o.label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+const GB = 1024 ** 3;
+const dbText = (s: SystemStatus['database']['state']) => t(`config.bd.${s}`);
+const auditText = (s: SystemStatus['audit']['state']) => t(`config.auditoria.${s}`);
+const hostText = (s: SystemStatus['agentHost']['state']) => t(`config.host.${s}`);
+
+function Rows({ rows, testId }: { rows: ReadonlyArray<readonly [string, string]>; testId: string }) {
+  return (
+    <dl className="grid grid-cols-[180px_1fr] gap-y-2 text-sm" data-testid={testId}>
       {rows.map(([k, v]) => (
         <div key={k} className="contents">
           <dt className="text-muted">{k}</dt>
@@ -42,74 +65,133 @@ function Diagnostics() {
 }
 
 export default function Settings() {
-  const theme = useUi((s) => s.theme);
-  const motion = useUi((s) => s.motion);
+  const prefs = useStore((s) => s.prefs);
+  const persisted = useStore((s) => s.prefsPersisted);
+  const status = useStore((s) => s.status);
+  const info = useStore((s) => s.info);
   return (
     <>
-      <ViewHeader icon="settings" eyebrow="Configuración" title="Configuración">
-        Apariencia, accesibilidad, políticas, copias y diagnóstico.
+      <ViewHeader icon="settings" eyebrow={t('vista.settings')} title={t('vista.settings')}>
+        {t('config.descripcion')}
       </ViewHeader>
       <div className="grid grid-cols-2 gap-5 max-[1030px]:grid-cols-1">
-        <Panel title="Apariencia">
-          <fieldset>
-            <legend className="mb-2 text-sm text-muted">Tema</legend>
-            <div role="radiogroup" className="flex gap-2">
-              {THEMES.map((o) => (
-                <label
-                  key={o.id}
-                  className={`flex cursor-pointer items-center gap-2 rounded-control border px-[13px] py-2.5 text-md font-[650] ${
-                    theme === o.id
-                      ? 'border-accent bg-accent-soft text-accent-ink'
-                      : 'border-line bg-panel text-muted'
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="theme"
-                    value={o.id}
-                    checked={theme === o.id}
-                    onChange={() => uiStore.set({ theme: o.id })}
-                    className="accent-[var(--color-accent)]"
-                  />
-                  {o.label}
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <div className="mt-5 flex items-center justify-between gap-3">
-            <span id="motion-label" className="text-md text-ink">
-              Reducir movimiento
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={motion === 'reduced'}
-              aria-labelledby="motion-label"
-              onClick={() => uiStore.set({ motion: motion === 'reduced' ? 'system' : 'reduced' })}
-              className={`relative h-5 w-[35px] rounded-[11px] border border-line transition-colors duration-200 ${
-                motion === 'reduced' ? 'bg-accent' : 'bg-sub'
-              }`}
-            >
-              <span
-                className={`absolute top-[2px] size-3.5 rounded-full transition-transform duration-200 ${
-                  motion === 'reduced' ? 'translate-x-[17px] bg-button-ink' : 'translate-x-[2px] bg-faint'
-                }`}
-              />
-            </button>
-          </div>
-          <p className="mt-4 text-xs text-muted">
-            Idioma: español. Conservar estas preferencias entre sesiones llegará con el canal de preferencias
-            de M0.
+        <Panel title={t('config.apariencia')}>
+          <Choice
+            name="tema"
+            legend={t('config.tema')}
+            value={prefs.tema}
+            options={[
+              { id: 'sistema', label: t('config.tema.sistema') },
+              { id: 'claro', label: t('config.tema.claro') },
+              { id: 'oscuro', label: t('config.tema.oscuro') },
+            ]}
+          />
+          <Choice
+            name="movimiento"
+            legend={t('config.movimiento')}
+            value={prefs.movimiento}
+            options={[
+              { id: 'sistema', label: t('config.movimiento.sistema') },
+              { id: 'reducido', label: t('config.movimiento.reducido') },
+              { id: 'completo', label: t('config.movimiento.completo') },
+            ]}
+          />
+          <p
+            className="mt-4 flex items-center gap-1.5 text-xs text-muted"
+            data-testid="prefs-persisted"
+            data-persisted={persisted}
+          >
+            <Icon name={persisted ? 'check' : 'alert'} size={14} />
+            {persisted ? t('config.persistidas') : t('config.soloSesion')}
           </p>
         </Panel>
 
-        <Panel title="Diagnóstico">
-          <Diagnostics />
+        <Panel title={t('demo.titulo')} actions={<Pill icon="info">{t('estado.simulacion')}</Pill>}>
+          <Choice
+            name="ritmoSimulacion"
+            legend={t('config.ritmo')}
+            value={prefs.ritmoSimulacion}
+            options={[
+              { id: 'demostracion', label: t('config.ritmo.demostracion') },
+              { id: 'rapida', label: t('config.ritmo.rapida') },
+            ]}
+          />
         </Panel>
 
-        {PENDING.map((p) => (
-          <Panel key={p.title} title={p.title} actions={<Unavailable delivery={p.delivery} />}>
-            <p className="text-md text-muted">Sin opciones en esta entrega.</p>
+        <Panel title={t('config.politicas')} actions={<Pill icon="lock">{t('config.soloLectura')}</Pill>}>
+          <ul className="flex flex-col gap-2 text-md text-ink" data-testid="policies">
+            <li className="flex items-center gap-2">
+              <Icon name="shield" size={16} className="text-success" />
+              {t('config.politica.aprobacion')}
+            </li>
+            <li className="flex items-center gap-2">
+              <Icon name="shield" size={16} className="text-success" />
+              {t('config.politica.dialogo')}
+            </li>
+          </ul>
+          <p className="mt-3 text-xs text-muted">{t('config.politicas.nota')}</p>
+        </Panel>
+
+        <Panel title={t('config.almacenamiento')}>
+          {status ? (
+            <Rows
+              testId="storage"
+              rows={[
+                [t('config.fila.postgres'), dbText(status.database.state)],
+                [t('config.fila.detalle'), status.database.detail ?? '—'],
+                [
+                  t('config.fila.esquema'),
+                  status.database.schemaVersion === null ? '—' : String(status.database.schemaVersion),
+                ],
+                [
+                  t('config.fila.espacio'),
+                  status.storage.freeBytes === null
+                    ? t('config.espacio.desconocido')
+                    : t('config.espacio.gb', { n: (status.storage.freeBytes / GB).toFixed(1) }),
+                ],
+                [
+                  t('config.fila.auditoria'),
+                  t('config.auditoria.registros', {
+                    estado: auditText(status.audit.state),
+                    n: status.audit.rows,
+                  }),
+                ],
+                [t('config.fila.procesoAgentes'), hostText(status.agentHost.state)],
+                [t('config.fila.sondeo'), t('config.sondeo.segundos', { n: status.pollMs / 1000 })],
+              ]}
+            />
+          ) : (
+            <p className="text-md text-muted">{t('cargando')}</p>
+          )}
+        </Panel>
+
+        <Panel title={t('config.diagnostico')}>
+          {info ? (
+            <Rows
+              testId="diagnostics"
+              rows={[
+                [t('config.fila.entorno'), info.environment],
+                [t('config.fila.version'), info.appVersion],
+                [t('config.fila.contrato'), `v${info.contractVersion}`],
+                [t('config.fila.electron'), info.versions.electron],
+                [t('config.fila.chromium'), info.versions.chrome],
+                [t('config.fila.node'), info.versions.node],
+                [t('config.fila.plataforma'), info.platform],
+              ]}
+            />
+          ) : (
+            <p className="text-md text-muted">{t('cargando')}</p>
+          )}
+        </Panel>
+
+        {(
+          [
+            [t('config.presupuestos'), 'M1'],
+            [t('config.copias'), 'M1'],
+          ] as const
+        ).map(([title, delivery]) => (
+          <Panel key={title} title={title} actions={<Unavailable delivery={delivery} />}>
+            <p className="text-md text-muted">{t('config.sinOpciones')}</p>
           </Panel>
         ))}
       </div>

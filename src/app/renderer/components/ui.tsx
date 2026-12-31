@@ -62,6 +62,51 @@ export function Pill({
   );
 }
 
+/** Etiqueta de simulación (CMP-27): visible siempre que el contenido sea simulado (RN-021). */
+export function SimulationTag() {
+  return (
+    <span data-testid="simulation-tag">
+      <Pill variant="neutral" icon="info">
+        {t('estado.simulacion')}
+      </Pill>
+    </span>
+  );
+}
+
+/** Notificación emergente (CMP-19): las de error permanecen hasta cerrarse. */
+export function Toast({
+  notice,
+  onClose,
+}: {
+  notice: { kind: 'error' | 'info'; text: string; code?: string };
+  onClose: () => void;
+}) {
+  const error = notice.kind === 'error';
+  return (
+    <div
+      role={error ? 'alert' : 'status'}
+      data-testid="toast"
+      className={`fixed bottom-6 right-6 z-50 flex max-w-md items-start gap-2.5 rounded-[10px] border bg-panel p-3.5 text-md shadow-[var(--shadow-panel)] backdrop-blur-[24px] ${
+        error ? 'border-danger text-danger' : 'border-line text-ink'
+      }`}
+    >
+      <Icon name={error ? 'alert' : 'check'} size={16} className="mt-0.5 shrink-0" />
+      <p className="flex-1">
+        {notice.text}
+        {notice.code ? <span className="ml-1 font-mono text-xs text-muted">({notice.code})</span> : null}
+      </p>
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label={t('aviso.cerrar')}
+        className="grid size-6 place-items-center rounded-sm text-muted hover:bg-sub"
+      >
+        <Icon name="close" size={14} />
+      </button>
+    </div>
+  );
+}
+
 /** Marca de función no disponible en esta entrega (RN-021). */
 export function Unavailable({ delivery }: { delivery: string }) {
   return (

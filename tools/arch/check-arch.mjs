@@ -29,6 +29,12 @@ const isBuiltin = (p) => BUILTINS.has(p) || p.startsWith('node:');
 const pkgName = (s) => (s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0]);
 const CORE_FORBIDDEN = new Set(['electron', 'pg', 'drizzle-orm', 'drizzle-kit', 'react', 'react-dom']);
 const RENDERER_ALLOWED = new Set(['react', 'react-dom', 'motion']);
+// Fuentes empaquetadas (OFL-1.1, S-09): el renderer solo puede importar sus hojas CSS, nunca código.
+const RENDERER_FONTS = new Set([
+  '@fontsource-variable/inter',
+  '@fontsource-variable/space-grotesk',
+  '@fontsource-variable/jetbrains-mono',
+]);
 
 const toPosix = (p) => p.split(sep).join('/');
 
@@ -83,6 +89,8 @@ function checkBare(z, spec) {
     case 'preload':
       return pkg === 'electron' ? null : 'el preload solo importa electron';
     case 'renderer':
+      if (RENDERER_FONTS.has(pkg))
+        return spec.endsWith('.css') ? null : `el renderer solo importa hojas CSS de ${pkg}`;
       return RENDERER_ALLOWED.has(pkg) ? null : `el renderer no importa ${pkg}`;
     case 'host':
       return pkg === 'pg' || pkg.startsWith('drizzle') ? 'los hosts no acceden a PostgreSQL' : null;

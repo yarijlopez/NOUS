@@ -38,6 +38,14 @@ if (!app.requestSingleInstanceLock()) {
     hardenSession(session.defaultSession, csp);
     serveRendererFromAppScheme(join(__dirname, '../renderer'), buildCsp('production'));
     const composition = compose(environment, allowedOrigins);
+    // Cierre ordenado: se detienen las simulaciones y el agent-host, se audita y se cierran la base y los registros.
+    let quitting = false;
+    app.on('will-quit', (event) => {
+      if (quitting) return;
+      quitting = true;
+      event.preventDefault();
+      void composition.shutdown().finally(() => app.exit(0));
+    });
 
     const window = createMainWindow({
       preloadPath: join(__dirname, '../preload/index.js'),

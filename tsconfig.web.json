@@ -5,6 +5,11 @@
     "types": [],
     "jsx": "react-jsx"
   },
-  "include": ["src/app/renderer/**/*.ts", "src/app/renderer/**/*.tsx", "src/shared/**/*.ts"],
+  "include": [
+    "src/app/renderer/**/*.ts",
+    "src/app/renderer/**/*.tsx",
+    "src/shared/**/*.ts",
+    "tests/bench/bm04-entry.ts"
+  ],
   "exclude": ["src/**/*.test.ts"]
 }
