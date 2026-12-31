@@ -14,7 +14,13 @@ En Configuración, con un proyecto seleccionado, se pueden indicar máximos de t
 
 La vista previa incluye la estimación del plan con las instrucciones de cada turno y una reserva de 1 024 tokens de respuesta por llamada. Los aportes de rondas posteriores se calculan al estar disponibles. Se revisa el límite antes de cada envío y al finalizar. Un turno en curso puede superar lo estimado. No se calculan precios ni equivalencias con la cuota de una suscripción.
 
-El registro diario separa mediciones, estimaciones y reservas. Si el proceso pierde una respuesta, mantiene la reserva hasta el fin del día. El turno pertenece al día UTC del envío. Los intercambios, revisiones y síntesis se desglosan sin sumarlos dos veces. El registro se conserva en la configuración del proyecto y es independiente de las últimas 50 consultas. El cambio de día no recupera llamadas anteriores al despliegue, ni proporciona una serie histórica diaria. El futuro libro de consumo de Memory deberá cubrir esa persistencia y todas las categorías de caché y razonamiento que informe cada proveedor.
+El registro diario separa mediciones, estimaciones y reservas. Si el proceso pierde una respuesta, mantiene la reserva hasta el fin del día. El turno pertenece al día UTC del envío. Los intercambios, revisiones y síntesis se desglosan sin sumarlos dos veces. El registro se conserva en la configuración del proyecto y es independiente de las últimas 50 consultas. El cambio de día no recupera llamadas anteriores al despliegue, ni proporciona una serie histórica diaria. El futuro libro de consumo de Memory deberá cubrir esa persistencia a largo plazo.
+
+### Desglose de consultas
+
+En Historial, al desplegar una consulta se muestran los tokens de entrada, salida, caché leída, caché escrita y razonamiento por turno, agente y fase. Se suman entrada y salida una sola vez. El trabajo auxiliar ya está incluido. Cada guion indica una categoría sin dato, también en consultas guardadas antes de esta versión. El cero indica una medición explícita. Una consulta con algún turno sin confirmar o sin ambos contadores principales carece de total medido. La estimación local se presenta por separado.
+
+El desglose opcional forma parte del mismo registro atómico y no requiere migración. La prueba de Electron en `tests/e2e/usage-history.spec.ts` usa dos proyectos y dos arranques en `nous_test`. Consulta tras reiniciar una Fusión sintética de cinco turnos con 134 tokens, incluidos 82 auxiliares. Comprueba el acceso desde el proyecto activo, el rechazo de una consulta IPC del proyecto inactivo y la recuperación de la vista al volver al original.
 
 ### Historial y consumo ante una interrupción
 

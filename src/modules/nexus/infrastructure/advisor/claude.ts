@@ -1,4 +1,5 @@
 // RF-NEXUS-004, 009, 010, 020. CLI original de Claude Code. --bare no admite el flujo oficial con suscripción.
+import { usageDetails } from '../../../../shared/kernel/token-usage';
 import { z } from 'zod';
 import type { AdvisorReply, AdvisorUsage } from '../../../../shared/contracts/advisor/v1';
 import { pathKey } from '../../../sentinel/public';
@@ -76,8 +77,8 @@ const result = z.object({
     .object({
       input_tokens: nonnegative,
       output_tokens: nonnegative,
-      cache_read_input_tokens: nonnegative.optional(),
-      cache_creation_input_tokens: nonnegative.optional(),
+      cache_read_input_tokens: nonnegative.nullish(),
+      cache_creation_input_tokens: nonnegative.nullish(),
     })
     .nullish(),
 });
@@ -142,15 +143,23 @@ export async function askClaude(pipe: Pipe, prompt: string): Promise<AdvisorRepl
     const turn = result.parse(data);
     if (turn.subtype !== 'success' || turn.is_error || !turn.result?.trim()) throw new Failure('E-PROVIDER');
     requirePolicy(turn.session_id === sessionId);
-    const u = turn.usage;
-    const usage: AdvisorUsage = u
-      ? {
-          measurement: 'medido',
-          inputTokens:
-            u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0),
-          outputTokens: u.output_tokens,
-        }
-      : { measurement: 'no_disponible', inputTokens: null, outputTokens: null };
-    return { ok: true, text: turn.result, usage };
+    return { ok: true, text: turn.result, usage: claudeUsage(turn.usage) };
   }
+}
+
+function claudeUsage(u: z.infer<typeof result>['usage']): AdvisorUsage {
+  if (!u) return { measurement: 'no_disponible', inputTokens: null, outputTokens: null };
+  const inputTokens =
+    u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
+  const outputTokens = u.output_tokens;
+  return {
+    measurement: 'medido',
+    inputTokens,
+    outputTokens,
+    ...usageDetails(inputTokens, outputTokens, {
+      cacheReadTokens: u.cache_read_input_tokens ?? null,
+      cacheWriteTokens: u.cache_creation_input_tokens ?? null,
+      reasoningTokens: null,
+    }),
+  };
 }

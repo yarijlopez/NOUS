@@ -2,7 +2,7 @@
 // Cada intento comparte confirmación de PostgreSQL con su reserva o liquidación.
 import { randomUUID } from 'node:crypto';
 import type { ConsultationDeps, ConsultationResult } from '../../../modules/core/public';
-import { UNKNOWN_USAGE } from '../../../modules/cortex/public';
+import { normalizeUsage, UNKNOWN_USAGE } from '../../../modules/cortex/public';
 import type { SettingsRepository } from '../../../modules/memory/public';
 import {
   historySchema,
@@ -112,7 +112,10 @@ export async function openJournal(
         return response;
       }
       const settled = settleTurn(reserve, response.text, response.usage, phase !== 'independiente');
-      await persist(append({ ...turn, status: 'confirmado', usage: response.usage }), settled.state);
+      await persist(
+        append({ ...turn, status: 'confirmado', usage: normalizeUsage(response.usage) }),
+        settled.state,
+      );
       warned ||= settled.warning;
       return settled.exceeded ? { ...response, budgetExceeded: true } : response;
     } catch {

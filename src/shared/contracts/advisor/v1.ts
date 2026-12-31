@@ -1,4 +1,5 @@
 // RF-NEXUS-002, 004, 010. Consulta de texto sin sesión de terminal ni operaciones sobre archivos.
+import { advisorUsageSchema as usage } from './usage';
 import { z } from 'zod';
 import { UUID_PATTERN } from '../../kernel/ids';
 
@@ -31,11 +32,6 @@ export const AdvisorStatusSchema = z.strictObject({
   loginCommand: z.string().max(8_192).nullable(),
 });
 export type AdvisorStatus = z.infer<typeof AdvisorStatusSchema>;
-const tokens = z.int().nonnegative();
-const usage = z.discriminatedUnion('measurement', [
-  z.strictObject({ measurement: z.literal('medido'), inputTokens: tokens, outputTokens: tokens }),
-  z.strictObject({ measurement: z.literal('no_disponible'), inputTokens: z.null(), outputTokens: z.null() }),
-]);
 export type AdvisorUsage = z.infer<typeof usage>;
 const failure = z.strictObject({
   ok: z.literal(false),

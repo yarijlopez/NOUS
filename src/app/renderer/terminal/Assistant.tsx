@@ -460,8 +460,8 @@ export function Assistant({
                 ))}
                 <small>
                   {reply.message} ·{' '}
-                  {reply.usage.measurement === 'medido'
-                    ? String((reply.usage.inputTokens ?? 0) + (reply.usage.outputTokens ?? 0))
+                  {reply.usage.inputTokens !== null && reply.usage.outputTokens !== null
+                    ? String(reply.usage.inputTokens + reply.usage.outputTokens)
                     : '≈ ' + reply.estimatedTokens}{' '}
                   tokens
                 </small>

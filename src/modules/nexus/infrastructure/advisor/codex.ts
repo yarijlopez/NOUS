@@ -1,4 +1,5 @@
 // RF-NEXUS-004, 009, 010, 020. Superficie estable de App Server, sin experimentalApi.
+import { usageDetails } from '../../../../shared/kernel/token-usage';
 import { z } from 'zod';
 import type { AdvisorReply, AdvisorUsage } from '../../../../shared/contracts/advisor/v1';
 import { pathKey } from '../../../sentinel/public';
@@ -105,8 +106,15 @@ const thread = z.object({
   cwd: z.string(),
   instructionSources: z.array(z.unknown()).max(0).optional(),
 });
+const count = z.int().nonnegative();
 const usage = z.object({
-  total: z.object({ inputTokens: z.int().nonnegative(), outputTokens: z.int().nonnegative() }),
+  total: z.object({
+    inputTokens: count,
+    outputTokens: count,
+    cachedInputTokens: count.nullish(),
+    cacheWriteInputTokens: count.nullish(),
+    reasoningOutputTokens: count.nullish(),
+  }),
 });
 const item = z.object({
   type: z.string(),
@@ -250,7 +258,17 @@ export class CodexProtocol {
         requirePolicy(data.threadId === threadId && data.turnId === turnId);
         if (m.method === 'thread/tokenUsage/updated') {
           const { total } = usage.parse(data.tokenUsage);
-          counters = { measurement: 'medido', ...total };
+          const { inputTokens, outputTokens } = total;
+          counters = {
+            measurement: 'medido',
+            inputTokens,
+            outputTokens,
+            ...usageDetails(inputTokens, outputTokens, {
+              cacheReadTokens: total.cachedInputTokens ?? null,
+              cacheWriteTokens: total.cacheWriteInputTokens ?? null,
+              reasoningTokens: total.reasoningOutputTokens ?? null,
+            }),
+          };
         } else {
           const part = item.parse(data.item);
           requirePolicy(['userMessage', 'agentMessage', 'reasoning'].includes(part.type));

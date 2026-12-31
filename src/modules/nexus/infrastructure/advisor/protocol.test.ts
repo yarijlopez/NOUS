@@ -283,6 +283,46 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
       params: { turnId: 'u', threadId: 't' },
     });
   });
+  it('[RF-NEXUS-010] [RF-CORTEX-011] distingue la lectura, escritura y el razonamiento del último total', async () => {
+    const total = {
+      inputTokens: 22,
+      outputTokens: 8,
+      cachedInputTokens: 4,
+      cacheWriteInputTokens: 0,
+      reasoningOutputTokens: 3,
+    };
+    const update = { ...tokenEvent, params: { ...tokenEvent.params, tokenUsage: { total } } };
+    const reply = await query(codexTranscript([tokenEvent, update, output, completion]));
+    expect(reply).toEqual({
+      ok: true,
+      text: 'respuesta',
+      usage: {
+        measurement: 'medido',
+        inputTokens: 22,
+        outputTokens: 8,
+        breakdown: {
+          cacheReadTokens: 4,
+          cacheWriteTokens: 0,
+          reasoningTokens: 3,
+        },
+      },
+    });
+    expect(AdvisorResultSchema.safeParse({ v: 1, type: 'ask', data: reply }).success).toBe(true);
+  });
+  it('[RF-CORTEX-011] rechaza en el canal de agentes las categorías imposibles o sin medición', () => {
+    const breakdown = { cacheReadTokens: 3, cacheWriteTokens: 1, reasoningTokens: 2 };
+    const measured = { measurement: 'medido', inputTokens: 4, outputTokens: 2, breakdown };
+    for (const usage of [
+      { ...measured, inputTokens: 3 },
+      { ...measured, outputTokens: 1 },
+      { ...measured, breakdown: { ...breakdown, cacheReadTokens: -1 } },
+      { ...measured, breakdown: { ...breakdown, text: 'dato ajeno' } },
+      { measurement: 'no_disponible', inputTokens: null, outputTokens: null, breakdown },
+    ])
+      expect(
+        AdvisorResultSchema.safeParse({ v: 1, type: 'ask', data: { ok: true, text: 'x', usage } }).success,
+      ).toBe(false);
+  });
   it('[RF-NEXUS-020] rechaza permisos inesperados, respuestas huérfanas y herramientas', async () => {
     const c = protocolConfig();
     c.config.features['shell_tool'] = true;
@@ -311,13 +351,36 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     await expect(askClaude(pipe, 'hola')).resolves.toEqual({
       ok: true,
       text: 'respuesta',
-      usage: { measurement: 'medido', inputTokens: 15, outputTokens: 7 },
+      usage: {
+        measurement: 'medido',
+        inputTokens: 15,
+        outputTokens: 7,
+        breakdown: { cacheReadTokens: 4, cacheWriteTokens: 1, reasoningTokens: null },
+      },
     });
     expect(pipe.sent.at(-1)).toMatchObject({ type: 'user', message: { role: 'user', content: 'hola' } });
     expect(claudeArgs[claudeArgs.indexOf('--tools') + 1]).toBe('');
     expect(claudeArgs).not.toContain('hola');
     await pipe.interrupt?.();
     expect(pipe.sent.at(-1)).toMatchObject({ request: { subtype: 'interrupt' } });
+  });
+  it('[RF-CORTEX-011] Claude conserva un cero de escritura aunque falte la lectura', async () => {
+    const usage = {
+      input_tokens: 10,
+      output_tokens: 7,
+      cache_read_input_tokens: null,
+      cache_creation_input_tokens: 0,
+    };
+    const pipe = new Transcript([init, { ...final, usage }]);
+    await expect(askClaude(pipe, 'hola')).resolves.toMatchObject({
+      ok: true,
+      usage: {
+        measurement: 'medido',
+        inputTokens: 10,
+        outputTokens: 7,
+        breakdown: { cacheReadTokens: null, cacheWriteTokens: 0, reasoningTokens: null },
+      },
+    });
   });
   it('[RF-NEXUS-020] no acepta configuración, herramientas ni respuestas de otra sesión', async () => {
     await expect(checkClaude(new Transcript(preflight), 'otra')).rejects.toMatchObject({ code: 'E-CONFIG' });

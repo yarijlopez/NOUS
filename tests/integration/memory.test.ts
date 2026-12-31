@@ -371,6 +371,7 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
         budgetTokens: 64000,
         ...(mode === 'fusion' ? { synthesizer: 'codex' as const } : {}),
       };
+      const breakdown = { cacheReadTokens: 4, cacheWriteTokens: 1, reasoningTokens: 2 };
       const journal = await openJournal(
         createSettingsRepository(db),
         initialBudget(projectId, clock()),
@@ -378,7 +379,7 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
         async () => ({
           ok: true,
           text: 'Salida sintética privada',
-          usage: { measurement: 'medido', inputTokens: 23, outputTokens: 7 },
+          usage: { measurement: 'medido', inputTokens: 23, outputTokens: 7, breakdown },
         }),
         clock,
       );
@@ -390,6 +391,7 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
       const rows = await loadHistory(fresh, projectId);
       expect(rows).toHaveLength(1);
       expect(rows[0]?.turns).toHaveLength(calls);
+      for (const turn of rows[0]?.turns ?? []) expect(turn.usage.breakdown).toEqual(breakdown);
       expect(rows[0]?.turns.every((turn) => turn.status === 'confirmado')).toBe(true);
       expect(JSON.stringify(rows)).not.toContain('Salida sintética privada');
       expect(ledger.codex.measured + ledger['claude-code'].measured).toBe(30 * calls);
@@ -399,6 +401,7 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
         measurement: 'medido',
         inputTokens: 23 * calls,
         outputTokens: 7 * calls,
+        breakdown: { cacheReadTokens: 4 * calls, cacheWriteTokens: calls, reasoningTokens: 2 * calls },
       });
     },
   );

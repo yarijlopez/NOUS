@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ConsultationHistory } from '../../../shared/contracts/ipc/consultations';
 import { EmptyState, Panel, Pill, ViewHeader } from '../components/ui';
 import { t } from '../i18n/es';
+import { ConsultationUsage } from './ConsultationUsage';
 import { ProjectNotes } from './ProjectNotes';
 import { useStore } from '../state/store';
 
@@ -11,13 +12,18 @@ function Consultations({ projectId }: { projectId: string }) {
   const [revision, reload] = useState(0);
   useEffect(() => {
     let alive = true;
-    void window.nous.consult.history(projectId).then((r) => {
-      if (!alive) return;
-      if (r.ok) {
-        setItems(r.value);
-        report('');
-      } else report(r.error.message);
-    });
+    void window.nous.consult
+      .history(projectId)
+      .then((r) => {
+        if (!alive) return;
+        if (r.ok) {
+          setItems(r.value);
+          report('');
+        } else report(r.error.message);
+      })
+      .catch(() => {
+        if (alive) report(t('turno.error'));
+      });
     return () => {
       alive = false;
     };
@@ -42,23 +48,7 @@ function Consultations({ projectId }: { projectId: string }) {
       ) : !items.length ? (
         <p>Aún no hay envíos.</p>
       ) : (
-        items.map((item) => (
-          <details key={item.id} className="border-t border-line py-3 text-md">
-            <summary className="cursor-pointer text-ink">
-              {new Date(item.at).toLocaleString('es')} · {item.mode.replace('_', ' ')} ·{' '}
-              {item.providers.join(' + ')} · {item.message}
-            </summary>
-            {item.turns.map((turn, index) => (
-              <p className="mt-2 text-muted" key={index}>
-                {turn.provider} · {turn.phase} · {turn.status === 'pendiente' ? 'Sin confirmar' : turn.status}{' '}
-                · {turn.inputChars} caracteres ·{' '}
-                {turn.usage.measurement === 'medido'
-                  ? String((turn.usage.inputTokens ?? 0) + (turn.usage.outputTokens ?? 0)) + ' tokens'
-                  : 'Consumo sin medir'}
-              </p>
-            ))}
-          </details>
-        ))
+        items.map((item) => <ConsultationUsage key={item.id} item={item} />)
       )}
     </Panel>
   );

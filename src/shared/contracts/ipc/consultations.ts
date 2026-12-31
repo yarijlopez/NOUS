@@ -1,3 +1,4 @@
+import { usageSchema as usage } from '../advisor/usage';
 import { estimateSchema } from './project-budget';
 import { z } from 'zod';
 import { AdvisorProviderSchema, type AdvisorProvider, type AdvisorStatus } from '../advisor/v1';
@@ -28,11 +29,6 @@ export const previewSchema = draftSchema.extend({
   omittedLines: z.int().min(0).max(20000),
 });
 export type Preview = z.infer<typeof previewSchema>;
-const usage = z.strictObject({
-  measurement: z.enum(['medido', 'no_disponible']),
-  inputTokens: z.int().nonnegative().nullable(),
-  outputTokens: z.int().nonnegative().nullable(),
-});
 const summary = z.strictObject({
   ok: z.boolean(),
   message: z.string().max(800),

@@ -4,49 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import electronPath from 'electron';
 import { guardConnection, TEST_SCHEMA_PATTERN } from '../../src/modules/memory/public';
 import { buildChildEnv } from '../../src/modules/sentinel/public';
 import { openTestSchema } from '../support/pg-schema';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, createTestRun, keepInFront, provisioned, REPO, testCredentials } from './test-env';
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-
-// Misma tubería de pruebas que en tests/integration/global-setup.ts. Nunca se incluye
-// stdout en una aserción, una excepción o una línea de comandos.
-function testCredentials(): { runtime: string; migrator: string } {
-  const env = { ...process.env };
-  delete env['ELECTRON_RUN_AS_NODE'];
-  const tool = join(REPO, 'out', 'main', 'credential-tool.js');
-  const result = spawnSync(electronPath as unknown as string, [tool, 'revelar-test'], {
-    env,
-    stdio: ['ignore', 'pipe', 'ignore'],
-    windowsHide: true,
-    timeout: 15000,
-  });
-  const prefix = 'NOUS-RESULT:';
-  try {
-    const line = result.stdout
-      ?.toString('utf8')
-      .split(/\r?\n/)
-      .find((s) => s.startsWith(prefix));
-    if (result.status !== 0 || !line) throw new Error();
-    const creds = JSON.parse(line.slice(prefix.length));
-    if (
-      !creds.ok ||
-      typeof creds.runtime !== 'string' ||
-      typeof creds.migrator !== 'string' ||
-      !creds.runtime ||
-      !creds.migrator
-    )
-      throw new Error();
-    return { runtime: creds.runtime, migrator: creds.migrator };
-  } catch {
-    throw new Error('No se pudo abrir la conexión aislada de pruebas.');
-  } finally {
-    result.stdout?.fill(0);
-  }
-}
 
 // Descifrado exclusivo en main de pruebas. El renderer nunca ve el volcado.
 async function readArchive(app: ElectronApplication, encrypted: Buffer, schema: string): Promise<Buffer> {

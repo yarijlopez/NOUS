@@ -45,4 +45,26 @@ describe('Contexto acotado de consulta', () => {
       UNKNOWN_USAGE,
     );
   });
+  it('[RF-CORTEX-011] solo suma categorías completas y no vuelve a cobrar subconjuntos', () => {
+    const budget = new ConsultationBudget(60);
+    const measured = { measurement: 'medido' as const, inputTokens: 22, outputTokens: 8 };
+    const breakdown = { cacheReadTokens: 4, cacheWriteTokens: 0, reasoningTokens: 3 };
+    budget.record('p', 'r', { ...measured, breakdown });
+    budget.record('p', 'r', { ...measured, breakdown: { ...breakdown, reasoningTokens: null } });
+    expect(budget.charged).toBe(60);
+    expect(budget.usage).toEqual({
+      measurement: 'medido',
+      inputTokens: 44,
+      outputTokens: 16,
+      breakdown: { cacheReadTokens: 8, cacheWriteTokens: 0, reasoningTokens: null },
+    });
+    budget.record('p', 'r', measured);
+    expect(budget.usage).toEqual({ measurement: 'medido', inputTokens: 66, outputTokens: 24 });
+    expect(normalizeUsage({ ...measured, breakdown: { ...breakdown, reasoningTokens: 9 } })).toEqual(
+      measured,
+    );
+    expect(normalizeUsage({ ...measured, breakdown: { ...breakdown, cacheWriteTokens: 19 } })).toEqual(
+      measured,
+    );
+  });
 });

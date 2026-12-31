@@ -45,6 +45,42 @@ export const provisioned = existsSync(
   join(process.env['LOCALAPPDATA'] ?? '', 'NOUS', 'entornos', 'test', 'nous-environment.json'),
 );
 
+// Misma tubería de pruebas que en tests/integration/global-setup.ts. Nunca se incluye
+// stdout en una aserción, una excepción o una línea de comandos.
+export function testCredentials(): { runtime: string; migrator: string } {
+  const env = { ...process.env };
+  delete env['ELECTRON_RUN_AS_NODE'];
+  const tool = join(REPO, 'out', 'main', 'credential-tool.js');
+  const result = spawnSync(electronPath as unknown as string, [tool, 'revelar-test'], {
+    env,
+    stdio: ['ignore', 'pipe', 'ignore'],
+    windowsHide: true,
+    timeout: 15000,
+  });
+  const prefix = 'NOUS-RESULT:';
+  try {
+    const line = result.stdout
+      ?.toString('utf8')
+      .split(/\r?\n/)
+      .find((s) => s.startsWith(prefix));
+    if (result.status !== 0 || !line) throw new Error();
+    const creds = JSON.parse(line.slice(prefix.length));
+    if (
+      !creds.ok ||
+      typeof creds.runtime !== 'string' ||
+      typeof creds.migrator !== 'string' ||
+      !creds.runtime ||
+      !creds.migrator
+    )
+      throw new Error();
+    return { runtime: creds.runtime, migrator: creds.migrator };
+  } catch {
+    throw new Error('No se pudo abrir la conexión aislada de pruebas.');
+  } finally {
+    result.stdout?.fill(0);
+  }
+}
+
 export interface TestRun {
   /** Raíz de esta ejecución (`NOUS_TEST_ROOT`): registros, temporales y datos. */
   readonly root: string;
