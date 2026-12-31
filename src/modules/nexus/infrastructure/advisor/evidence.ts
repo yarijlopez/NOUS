@@ -9,7 +9,7 @@ import { pathKey } from '../../../sentinel/public';
 import type { Profile } from './profile';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const revision = 'advisor-text-3';
+export const revision = 'advisor-text-4';
 const proof = z.strictObject({ id: z.string(), result: z.literal('superada'), sha256: digest });
 export const report = z.strictObject({
   kind: z.literal('suite_aislamiento'),

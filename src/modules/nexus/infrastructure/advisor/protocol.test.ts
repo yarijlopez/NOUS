@@ -5,7 +5,7 @@ import {
   AdvisorResultSchema,
   type AdvisorFrame,
 } from '../../../../shared/contracts/advisor/v1';
-import { claudeArgs, claudeAuthenticated, checkClaude, askClaude } from './claude';
+import { claudeArgs, claudeAuthenticated, checkClaude, askClaude, claudeSettings } from './claude';
 import { codexArgs, CodexProtocol, isolateSkills } from './codex';
 import { cases, report, revision, validRecord } from './evidence';
 import { paths, type Profile } from './profile';
@@ -137,7 +137,7 @@ const preflight = [
     remote_control_auto_enable: false,
   }),
   control('2', { mcpServers: [] }),
-  control('3', { effective: { disableAllHooks: true }, sources: [{ source: 'flagSettings' }] }),
+  control('3', { effective: claudeSettings, sources: [{ source: 'flagSettings' }] }),
 ];
 const init = {
   type: 'system',

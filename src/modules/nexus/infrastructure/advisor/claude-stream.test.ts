@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { askClaude, checkClaude } from './claude';
+import { askClaude, checkClaude, claudeSettings, claudeArgs } from './claude';
 import { Failure, type Pipe } from './transport';
 
 // Transcripciones sintéticas. No se lanza el proveedor ni se lee el perfil.
@@ -41,7 +41,7 @@ function diagnostics(extra: object = {}, pending: unknown[] = []) {
     ),
     { type: 'system', subtype: 'ui_invalidate' },
     control('2', { mcpServers: [] }),
-    control('3', { effective: { disableAllHooks: true }, sources: [{ source: 'flagSettings' }] }),
+    control('3', { effective: claudeSettings, sources: [{ source: 'flagSettings' }] }),
   ];
 }
 const init = {
@@ -71,6 +71,44 @@ const done = {
 };
 
 describe('Claude Code · canal de texto', () => {
+  it('[RF-NEXUS-020] deshabilita solo los seis complementos integrados conocidos mediante los argumentos', () => {
+    const options = claudeArgs[claudeArgs.indexOf('--settings') + 1];
+    if (!options) throw new Error('Falta la política de complementos.');
+    expect(JSON.parse(options)).toEqual({
+      disableAllHooks: true,
+      enabledPlugins: Object.fromEntries(
+        ['agents-md', 'flag-gate', 'flag', 'plugin-authoring', 'privacy', 'verbs'].map((id) => [
+          'cc-plugin-' + id + '@builtin',
+          false,
+        ]),
+      ),
+    });
+  });
+  it.each([
+    { disableAllHooks: true },
+    { disableAllHooks: true, enabledPlugins: {} },
+    {
+      ...claudeSettings,
+      enabledPlugins: { ...claudeSettings.enabledPlugins, 'cc-plugin-verbs@builtin': true },
+    },
+    { ...claudeSettings, enabledPlugins: { ...claudeSettings.enabledPlugins, 'otro@builtin': false } },
+  ])('[RF-NEXUS-020] bloquea una configuración efectiva de complementos distinta (%#)', async (effective) => {
+    const frames = diagnostics();
+    frames.pop();
+    const pipe = new Replay([...frames, control('3', { effective, sources: [{ source: 'flagSettings' }] })]);
+    await expect(checkClaude(pipe, version)).rejects.toMatchObject({ code: 'E-CONFIG' });
+    expect(pipe.sent).toHaveLength(3);
+  });
+  it('[RF-NEXUS-020] rechaza incluso un complemento integrado que reaparezca en system/init', async () => {
+    const pipe = new Replay([
+      ...diagnostics(),
+      { ...init, plugins: [{ name: 'cc-plugin-flag', path: 'builtin' }] },
+      answer,
+      done,
+    ]);
+    await checkClaude(pipe, version);
+    await expect(askClaude(pipe, 'hola')).rejects.toMatchObject({ code: 'E-CONFIG' });
+  });
   it.each([
     ['herramienta', { tools: ['Read'] }],
     ['Skill', { skills: ['externa'] }],

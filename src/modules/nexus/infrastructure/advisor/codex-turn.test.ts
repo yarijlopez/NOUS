@@ -116,6 +116,35 @@ function fixture(events: unknown[], pre: unknown[] = preflight) {
 }
 
 describe('Hilo de texto de Codex', () => {
+  const skillsNotice =
+    'Under-development features enabled: skip_host_skill_discovery. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in ' +
+    profile.config +
+    '\\config.toml.';
+  const codeNotice =
+    'Code Mode is unavailable because code-mode host is disabled. Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.';
+  const warning = (message: string, threadId: string | null = 'a') => ({
+    method: 'warning',
+    params: { message, threadId },
+  });
+  it('[RF-NEXUS-020] reconoce los dos avisos previstos de las restricciones del hilo local', async () => {
+    const f = fixture([session, warning(skillsNotice), warning(codeNotice), started, answer, done]);
+    await expect(f.ask()).resolves.toMatchObject({ ok: true, text: 'Respuesta' });
+  });
+  it.each([
+    [warning('Se cambió la política')],
+    [warning(skillsNotice + ' otro aviso')],
+    [warning(skillsNotice.replace(profile.config, 'C:\\otro'))],
+    [warning(codeNotice, 'ajeno')],
+    [warning(codeNotice, null)],
+    [warning(codeNotice), warning(codeNotice)],
+    [warning(skillsNotice.replace('skip_host_skill_discovery', 'other'))],
+  ])(
+    '[RF-NEXUS-020] bloquea avisos ajenos, desconocidos o duplicados del proveedor (%#)',
+    async (...events) => {
+      const f = fixture([session, ...events, started, answer, done]);
+      await expect(f.ask()).rejects.toMatchObject({ code: 'E-CONFIG' });
+    },
+  );
   it('[RF-CORTEX-015] exige una lectura de cuota incluso al invocar ask directamente', async () => {
     const f = fixture([session, started, answer, done]);
     await expect(f.ask(false)).rejects.toMatchObject({ code: 'E-CONFIG' });

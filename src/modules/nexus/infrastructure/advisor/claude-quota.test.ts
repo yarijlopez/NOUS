@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseClaudeQuota } from './claude-quota';
-import { claudeQuota } from './claude';
+import { claudeQuota, claudeSettings } from './claude';
 import { usageBlock } from './included-usage';
 import { type Pipe } from './transport';
 import { runAdvisor, type AdvisorServices } from './runtime';
@@ -129,7 +129,7 @@ describe('[RF-CORTEX-015] cuota de Claude sin transcripciones ni datos personale
         remote_control_auto_enable: false,
       }),
       ctl('2', { mcpServers: [] }),
-      ctl('3', { effective: { disableAllHooks: true }, sources: [{ source: 'flagSettings' }] }),
+      ctl('3', { effective: claudeSettings, sources: [{ source: 'flagSettings' }] }),
       ctl('quota', usage({ extra_usage: { is_enabled: true, utilization: 0 } })),
     );
     const services: AdvisorServices = {

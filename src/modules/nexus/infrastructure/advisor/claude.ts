@@ -8,6 +8,16 @@ import { parseClaudeQuota } from './claude-quota';
 
 const base = ['--safe-mode', '--restricted', '--strict-mcp-config', '--setting-sources', ''];
 export const claudeAuth = [...base, 'auth', 'status', '--json'];
+// Instalación oficial 2.1.358. Política local del proceso, sin cambiar el perfil.
+const disabled = {
+  'cc-plugin-agents-md@builtin': false,
+  'cc-plugin-flag-gate@builtin': false,
+  'cc-plugin-flag@builtin': false,
+  'cc-plugin-plugin-authoring@builtin': false,
+  'cc-plugin-privacy@builtin': false,
+  'cc-plugin-verbs@builtin': false,
+} as const;
+export const claudeSettings = { disableAllHooks: true, enabledPlugins: disabled } as const;
 export const claudeArgs = [
   '--print',
   '--verbose',
@@ -23,7 +33,7 @@ export const claudeArgs = [
   '--mcp-config',
   '{"mcpServers":{}}',
   '--settings',
-  '{"disableAllHooks":true}',
+  JSON.stringify(claudeSettings),
   '--no-chrome',
   '--permission-mode',
   'dontAsk',
@@ -82,7 +92,16 @@ const init = surface.partial().extend({
   remote_control_auto_enable: z.literal(false),
 });
 const settings = z.object({
-  effective: z.strictObject({ disableAllHooks: z.literal(true) }),
+  effective: z.strictObject({
+    disableAllHooks: z.literal(true),
+    enabledPlugins: z
+      .record(z.string(), z.literal(false))
+      .refine(
+        (map) =>
+          Object.keys(map).length === Object.keys(disabled).length &&
+          Object.keys(disabled).every((key) => map[key] === false),
+      ),
+  }),
   sources: z.array(z.object({ source: z.literal('flagSettings') })).length(1),
 });
 const system = surface.extend({

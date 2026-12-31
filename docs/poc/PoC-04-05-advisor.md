@@ -17,6 +17,25 @@ El 31 de diciembre de 2026 en Windows, los clientes oficiales conectados a los p
 - En el primer intento Claude indicó que había límites disponibles pero devolvió el campo vacío. En otra lectura, con desactivación individual de [telemetría e informes](https://code.claude.com/docs/en/data-usage), actualizaciones y encuestas, informó los límites. La observación no demuestra causalidad. Se conserva el bloqueo general de tráfico no esencial en el acceso. En el diagnóstico y la consulta la desactivación individual no garantiza que todo el tráfico auxiliar esté bloqueado. La configuración efectiva, los destinos y el tráfico siguen pendientes de verificación en PoC-04.
 - La revisión `advisor-text-3` requiere nuevas evidencias. El control local de RN-033 detiene los envíos si falta confirmación del plan incluido, faltan ventanas vigentes o hay crédito adicional disponible o activado. Si Claude informa explícitamente 0 % de uso de cinco horas sin fecha de renovación, se admite solo junto con la ventana semanal vigente y sin uso extra. Ningún campo de cuota sustituye la aprobación del aislamiento. Las pruebas automatizadas usan dobles.
 
+### Prueba manual de respuesta con ambos proveedores
+
+El 31 de diciembre de 2026 se prepararon dos perfiles desechables nuevos fuera del repositorio, bajo la cuenta de desarrollo de Windows. Las dos CLI oficiales indicaron primero que faltaba iniciar sesión. La usuaria completó cada flujo oficial por separado. Las huellas de los binarios se cotejaron con las de los ejecutables firmados examinados ese día. No se emplearon las sesiones de desarrollo en estas consultas.
+
+El laboratorio usó los adaptadores por separado, con directorios de trabajo vacíos, la misma política de herramientas y una única instrucción fija para contestar `NOUS_OK`. Cada intento requería confirmación de cuota incluida, ausencia de crédito adicional utilizable y al menos un 20 % libre en todas las ventanas. Solo se registró el resultado de la comparación y si se informaron tokens. Se confirmó el cierre del grupo de procesos en cada intento.
+
+| Cliente | Intentos iniciados | Observación | Resultado final |
+| --- | ---: | --- | --- |
+| Codex 0.174.0 | 5 | Los primeros cuatro intentos se interrumpieron por la política local. Se identificaron avisos sobre el carácter experimental de la exclusión de Skills del equipo y sobre el bloqueo de Code Mode. | Respuesta exacta y tokens informados |
+| Claude Code 2.1.358 | 3 | Los dos primeros intentos se interrumpieron porque el evento inicial anunciaba seis complementos integrados. Se confirmaron como desactivados en el catálogo con la política local de argumentos. | Respuesta exacta, cero herramientas, servidores MCP, Skills y complementos en el inicio. Tokens informados |
+
+Se inició otro turno por proveedor para probar la cancelación individual, con diez intentos en total. Ambos clientes confirmaron la interrupción, el adaptador devolvió `E-CANCELLED` y Windows confirmó el cierre de cada grupo de procesos. Codex notificó además el fin del turno interrumpido. En Claude se recibió la confirmación de interrupción sin turnos en espera. No se exigió un evento de fin propio del protocolo de Codex.
+
+Los intentos interrumpidos pueden contar para la cuota. Tras las cancelaciones se observó un cambio en el uso semanal de Codex. Ninguna de las dos cuentas indicó crédito adicional utilizable. Estas lecturas no permiten atribuir el consumo a un turno concreto ni inferir una factura. El laboratorio no contrató servicios ni configuró claves de pago. No se conservan respuestas, códigos de acceso ni identificadores de cuenta en el repositorio.
+
+En `advisor-text-4`, Codex solo admite los dos avisos concretos del mismo hilo, una vez por aviso, con la ruta de configuración prevista cuando corresponde. Los demás bloquean el turno. Claude recibe una lista cerrada de seis desactivaciones junto con la desactivación de hooks, exclusivamente en `--settings`. Se valida el resultado de `get_settings` antes del envío y se comprueba de nuevo la superficie al recibir `system/init`. Las pruebas de contrato usan datos sintéticos.
+
+**Alcance parcial.** Se probaron el texto y la cancelación individual de los dos adaptadores. Continúan pendientes el laboratorio de aislamiento completo, los controles ISO-01 a ISO-14, la cancelación independiente con trabajo concurrente, la reanudación, las aprobaciones con proveedores reales y la revisión independiente de las evidencias de aislamiento. En Claude también faltan DP-02 y PoC-11. La versión `advisor-text-4` requiere su propia acreditación. No se ha habilitado el envío general en la aplicación ni se han ejecutado los seis modos con proveedores reales.
+
 ### Verificación de perfiles locales con datos sintéticos
 
 En Windows, `tests/integration/advisor-profiles.test.ts` creó cuatro perfiles temporales para dos proveedores y dos proyectos. Comprobó la separación de directorios de configuración, trabajo, datos y temporales. Las variables señuelo de la aplicación, PostgreSQL y los proveedores no se heredaron. Con ambos adaptadores la preparación denegó instrucciones y configuraciones colocadas en rutas protegidas, y rechazó un enlace de directorio de un perfil a la carpeta de trabajo del otro. El marcador del segundo proyecto permaneció intacto. Estas comprobaciones cubren la preparación local antes de lanzar el proceso. Falta verificar el comportamiento interno de cada proveedor en la suite ISO-01 a ISO-14.
@@ -77,7 +96,7 @@ $informes = foreach ($id in $casos) {
 $acta = [ordered]@{
   kind = 'suite_aislamiento'
   result = 'superada'
-  adapter_version = 'advisor-text-3'
+  adapter_version = 'advisor-text-4'
   scope = 'texto_sin_herramientas'
   provider = $proveedor
   version = $version

@@ -162,9 +162,13 @@ function providerError(info: unknown) {
 
 // Un único hilo y turno por conexión. Sus avisos pueden adelantarse a la respuesta RPC.
 class Scope {
+  private readonly warnings = new Set<string>();
   private threadId?: string;
   private turnId?: string;
-  constructor(readonly cwd: string) {}
+  constructor(
+    readonly cwd: string,
+    private readonly config: string,
+  ) {}
   bindThread(id: string) {
     this.threadId ??= id;
     requirePolicy(this.threadId === id);
@@ -174,6 +178,26 @@ class Scope {
     requirePolicy(this.turnId === id);
   }
   handle(method: string, params: unknown) {
+    // App Server 0.174.0 notifica la única función experimental que exige la
+    // política. Ni otras funciones, otras rutas ni avisos adicionales son válidos.
+    if (method === 'warning') {
+      const expected =
+        'Under-development features enabled: skip_host_skill_discovery. ' +
+        'Under-development features are incomplete and may behave unpredictably. ' +
+        'To suppress this warning, set `suppress_unstable_features_warning = true` in ' +
+        this.config +
+        '\\config.toml.';
+      const noHost =
+        'Code Mode is unavailable because code-mode host is disabled. ' +
+        'Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`.';
+      const warning = z
+        .strictObject({ threadId: identifier, message: z.enum([expected, noHost]) })
+        .safeParse(params);
+      requirePolicy(warning.success && !this.warnings.has(warning.data.message));
+      this.bindThread(warning.data.threadId);
+      this.warnings.add(warning.data.message);
+      return;
+    }
     if (method === 'thread/started') {
       const info = z.object({ thread: threadInfo }).safeParse(params);
       requirePolicy(info.success && pathKey(info.data.thread.cwd) === pathKey(this.cwd));
@@ -319,7 +343,7 @@ export class CodexProtocol {
     if (!this.authenticated) throw new Failure('E-AUTH');
     const initialBlock = usageBlock(this.quota);
     if (initialBlock) throw initialBlock;
-    const scope = new Scope(profile.cwd);
+    const scope = new Scope(profile.cwd, profile.config);
     const approvals = { approvalPolicy: 'on-request', approvalsReviewer: 'user' };
     const setup = {
       ...approvals,

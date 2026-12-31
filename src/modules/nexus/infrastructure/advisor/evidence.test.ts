@@ -83,7 +83,7 @@ it.each(['codex', 'claude-code'] as const)(
       expect(await check()).toBe('binary');
       await writeFile(join(files, 'ISO-12.json'), '{}');
       expect(await check()).toBe('case');
-      const old = JSON.stringify({ ...record, adapter_version: 'advisor-text-2' });
+      const old = JSON.stringify({ ...record, adapter_version: 'advisor-text-3' });
       await writeFile(file, old);
       await writeFile(pin, sha(old));
       expect(await check()).toBe('invalid');
