@@ -247,7 +247,10 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
       orchestrator,
       agents,
       preferences,
-      patchBase: { guard, snapshot: (root, paths) => readGitSnapshot(runner, root, paths) },
+      patchBase: {
+        guard,
+        snapshot: (root, paths, verifyWorktree) => readGitSnapshot(runner, root, paths, verifyWorktree),
+      },
     };
   }
 

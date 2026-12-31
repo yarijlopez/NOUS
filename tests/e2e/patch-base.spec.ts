@@ -1,10 +1,11 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta la selección al cambiar de commit', async () => {
+  test.setTimeout(90000);
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   const run = createTestRun('nous-base-');
   const app = await electron.launch({ args: [REPO], env: run.env() });
@@ -108,6 +109,67 @@ test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta 
     await expect(modal.getByLabel('Propuesta seleccionada')).toHaveCount(0);
     await expect(field).toHaveValue(text);
     expect(readFileSync(file, 'utf8')).toBe(local);
+
+    // La copia local exige una segunda elección y un diálogo que nombra esa lectura.
+    const worktree = modal.getByRole('checkbox', { name: 'Verificar también la copia local' });
+    await expect(worktree).not.toBeChecked();
+    await worktree.check();
+    await page.screenshot({ path: join(captures, 'cotejo-local-previa.png') });
+    await app.evaluate(({ dialog }) => {
+      let n = 0;
+      dialog.showMessageBox = ((_parent: unknown, options: { title: string; detail: string }) =>
+        Promise.resolve({
+          response:
+            options?.title.includes('copia local') && options.detail.includes('src/total.ts') && n++ > 0
+              ? 1
+              : 0,
+          checkboxChecked: false,
+        })) as unknown as typeof dialog.showMessageBox;
+    });
+    await review.click();
+    await expect(modal.getByRole('alert')).toContainText('Se canceló');
+    await review.click();
+    const failed = async () => {
+      await expect(modal.getByRole('alert')).toContainText('No se pudo cotejar con Git y la copia local');
+      await expect(modal.getByLabel('Propuesta seleccionada')).toHaveCount(0);
+      await expect(review).toBeEnabled();
+    };
+    await failed();
+    expect(readFileSync(file, 'utf8')).toBe(local);
+    const crlf = before.replaceAll('\n', '\r\n');
+    writeFileSync(file, crlf);
+    const ignored = join(root, 'src', '.gitignore');
+    writeFileSync(ignored, 'total.ts\n');
+    await review.click();
+    await failed();
+    writeFileSync(ignored, 'total.ts\n!TOTAL.ts\n');
+    await review.click();
+    await failed();
+    writeFileSync(ignored, 'otro.ts\n');
+    const link = join(run.root, 'alias.ts');
+    linkSync(file, link);
+    await review.click();
+    await failed();
+    unlinkSync(link);
+    const nextHead = git('rev-parse', 'HEAD');
+    await review.click();
+    await expect(modal.getByText('Copia local cotejada con HEAD · ' + nextHead.slice(0, 12))).toBeVisible();
+    await modal.getByRole('button', { name: 'Aceptar bloque 1' }).click();
+    await prepare.click();
+    await expect(modal.getByLabel('Propuesta seleccionada')).toHaveValue(/a \+ b, 0/);
+    await modal.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    await page.screenshot({ path: join(captures, 'cotejo-local.png') });
+    expect(readFileSync(file, 'utf8')).toBe(crlf);
+    // Aunque ambas formas coincidan con Git, la huella local aprobada es de bytes exactos.
+    writeFileSync(file, before);
+    await prepare.click();
+    await expect(modal.getByRole('alert')).toContainText('referencia caducó o cambió');
+    await expect(modal.getByLabel('Propuesta seleccionada')).toHaveCount(0);
+    await expect(field).toHaveValue(text);
+    expect(git('rev-parse', 'HEAD')).toBe(nextHead);
+    expect(readFileSync(file, 'utf8')).toBe(before);
   } finally {
     await cleanupAll([() => app.close(), () => run.dispose()]);
   }

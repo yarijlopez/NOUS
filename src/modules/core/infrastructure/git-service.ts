@@ -15,6 +15,8 @@ export type { GitInfo, GitRemote, GitTreeState };
 interface Exec {
   readonly code: number;
   readonly stdout: string;
+  /** Solo la presencia de diagnósticos, nunca su contenido. */
+  readonly diagnostic?: boolean;
   readonly error?: 'enoent' | 'timeout';
 }
 
@@ -59,13 +61,14 @@ export function createGitRunner(env: Readonly<Record<string, string | undefined>
           encoding: 'utf8',
           shell: false,
         },
-        (err, stdout) => {
-          if (!err) return resolve({ code: 0, stdout });
+        (err, stdout, stderr) => {
+          const diagnostic = Boolean(stderr);
+          if (!err) return resolve({ code: 0, stdout, diagnostic });
           const e = err as NodeJS.ErrnoException & { killed?: boolean; code?: string | number };
           if (e.code === 'ENOENT') return resolve({ code: -1, stdout: '', error: 'enoent' });
           if (e.killed) return resolve({ code: -1, stdout: '', error: 'timeout' });
           // Un error sin código de salida (desbordamiento, permisos…) no se confunde con un código de Git.
-          resolve({ code: typeof e.code === 'number' ? e.code : -1, stdout: stdout ?? '' });
+          resolve({ code: typeof e.code === 'number' ? e.code : -1, stdout: stdout ?? '', diagnostic });
         },
       );
     });

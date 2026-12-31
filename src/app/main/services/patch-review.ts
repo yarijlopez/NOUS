@@ -48,25 +48,8 @@ function result<T>(correlation: string, fn: () => T): Result<T> {
   }
 }
 
-// Prefijo sintáctico para PathGuard. Nunca se resuelven ni se abren rutas del proyecto.
-// Si se incorpora aplicación real se deberá comprobar la ruta canónica en cada operación.
-const SOURCE =
-  /\.(?:[cm]?[jt]sx?|css|scss|less|html?|vue|svelte|json|mdx?|txt|rst|csv|xml|ya?ml|toml|sql|py|rb|java|kt|cs|cpp|hpp|c|h|go|rs|php|swift|dart|scala|lua|r|ex|zig)$/i;
-const PRIVATE =
-  /^(?:node_modules|secrets?|credentials?|auth|id_.*|private[_-]?key|psreadline|profile|microsoft\.powershell_profile|consolehost_history|agents|claude|codex)(?:\.|$)/i;
-const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?: *\.|$)/i;
 function safePath(name: string) {
-  check(name.length <= 240 && SOURCE.test(name) && !PathGuard.checkSyntax('C:\\' + name), 'path');
-  for (const part of name.split('/')) {
-    check(
-      /^[\p{Script=Latin}\d_@+-][\p{Script=Latin}\d_@+. -]*$/u.test(part) &&
-        part.normalize('NFKC') === part &&
-        !/[ .]$/.test(part) &&
-        !RESERVED.test(part) &&
-        !PRIVATE.test(part),
-      'path',
-    );
-  }
+  check(PathGuard.isReviewPath(name), 'path');
   return name;
 }
 

@@ -8,8 +8,14 @@ const id = z.int().min(1).max(patchLimits.hunks);
 const count = z.int().min(0).max(patchLimits.lines);
 const position = z.int().min(0).max(99_999_999);
 const input = z.strictObject({ projectId: z.uuid(), text });
-const reference = z.strictObject({ id: z.uuid(), head: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/) });
-export const patchInputSchema = input.extend({ verifyHead: z.boolean().optional() });
+const reference = z.strictObject({
+  id: z.uuid(),
+  worktree: z.literal(true).optional(),
+  head: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/),
+});
+export const patchInputSchema = input
+  .extend({ verifyHead: z.boolean().optional(), verifyWorktree: z.boolean().optional() })
+  .refine((data) => !data.verifyWorktree || data.verifyHead === true);
 export const patchSelectionSchema = input.extend({
   reference: reference.optional(),
   selected: z

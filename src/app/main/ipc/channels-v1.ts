@@ -124,11 +124,19 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
           correlationId,
           (name, paths, root) =>
             prompt.confirm(origin, {
-              title: 'Comparar con Git · Solo lectura',
-              message: '¿Comparar estos archivos de «' + name + '» con el último commit?',
+              title: input.verifyWorktree
+                ? 'Comparar con Git y la copia local · Solo lectura'
+                : 'Comparar con Git · Solo lectura',
+              message: input.verifyWorktree
+                ? '¿Leer los archivos locales de «' +
+                  name +
+                  '» para comprobar que coinciden con el último commit?'
+                : '¿Comparar estos archivos de «' + name + '» con el último commit?',
               detail:
                 root +
-                '\n\nNOUS leerá la versión guardada en Git ahora y al preparar la selección durante los próximos 10 minutos. No se leerán cambios sin confirmar ni se enviará contenido a la IA.\n\n' +
+                (input.verifyWorktree
+                  ? '\n\nNOUS consultará las exclusiones del repositorio y leerá los archivos indicados en Git y en tu carpeta ahora y al preparar la selección durante los próximos 10 minutos. No modificará archivos ni enviará el contenido a la IA.\n\n'
+                  : '\n\nNOUS leerá la versión guardada en Git ahora y al preparar la selección durante los próximos 10 minutos. No se leerán cambios sin confirmar ni se enviará contenido a la IA.\n\n') +
                 paths.join('\n'),
             }),
         );
@@ -149,7 +157,12 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
         )
           return fail('E-CONFLICT', 'El proyecto activo cambió.', correlationId);
         if (input.reference) {
-          const request = { projectId: input.projectId, text: input.text, verifyHead: true };
+          const request = {
+            projectId: input.projectId,
+            text: input.text,
+            verifyHead: true,
+            verifyWorktree: input.reference.worktree === true,
+          };
           const parsed = patches.preview(request, correlationId);
           if (!parsed.ok) return parsed;
           const checked = await base.check(
@@ -171,7 +184,11 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
             action: 'cambios.seleccion_preparada',
             objectKind: 'proyecto',
             objectRef: input.projectId,
-            details: { bloques: input.selected.length, cotejoGit: !!input.reference },
+            details: {
+              bloques: input.selected.length,
+              cotejoGit: !!input.reference,
+              cotejoLocal: input.reference?.worktree === true,
+            },
           });
         return result;
       }),

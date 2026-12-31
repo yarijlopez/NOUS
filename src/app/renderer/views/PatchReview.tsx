@@ -113,6 +113,7 @@ export default function PatchReview(props: Props) {
 function Review({ projectId, initialText = '', onClose }: Props) {
   const [text, setText] = useState(initialText);
   const [verifyHead, setVerifyHead] = useState(false);
+  const [verifyWorktree, setVerifyWorktree] = useState(false);
   const [preview, show] = useState<PatchPreview>();
   const [fileIndex, selectFile] = useState(0);
   const [choices, setChoices] = useState<Choices>({});
@@ -154,9 +155,12 @@ function Review({ projectId, initialText = '', onClose }: Props) {
     restart();
     setBusy(true);
     try {
-      const response = await api.preview({ projectId, text, verifyHead });
+      const response = await api.preview({ projectId, text, verifyHead, verifyWorktree });
       if (response.ok) {
-        if (verifyHead && !response.value.reference) {
+        if (
+          verifyHead &&
+          (!response.value.reference || Boolean(response.value.reference.worktree) !== verifyWorktree)
+        ) {
           report(TEXT.mismatch);
           return;
         }
@@ -168,6 +172,14 @@ function Review({ projectId, initialText = '', onClose }: Props) {
     } finally {
       setBusy(false);
     }
+  }
+  function failedExport(message: string) {
+    if (preview?.reference) {
+      show(undefined);
+      restart();
+      requestAnimationFrame(() => original.current?.focus());
+    }
+    report(message);
   }
   async function exportChosen() {
     if (busy || !accepted.length) return;
@@ -181,18 +193,13 @@ function Review({ projectId, initialText = '', onClose }: Props) {
         ...(preview?.reference ? { reference: preview.reference } : {}),
       });
       if (!response.ok) {
-        if (preview?.reference) {
-          show(undefined);
-          restart();
-          requestAnimationFrame(() => original.current?.focus());
-        }
-        report(response.error.message);
+        failedExport(response.error.message);
       } else {
         prepare(response.value.text);
         requestAnimationFrame(() => copyArea.current?.focus());
       }
     } catch {
-      report(TEXT.failed);
+      failedExport(TEXT.failed);
     } finally {
       setBusy(false);
     }
@@ -268,12 +275,27 @@ function Review({ projectId, initialText = '', onClose }: Props) {
                   checked={verifyHead}
                   onChange={(e) => {
                     setVerifyHead(e.target.checked);
+                    setVerifyWorktree(false);
                     report('');
                   }}
                 />
                 {TEXT.gitCheck}
               </label>
-              <p className="text-sm text-muted">{TEXT.gitDetail}</p>
+              <p className="text-sm text-muted">{verifyWorktree ? TEXT.localDetail : TEXT.gitDetail}</p>
+              {verifyHead && (
+                <label className="inline-flex min-h-7 items-center gap-2 font-semibold">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={verifyWorktree}
+                    onChange={(e) => {
+                      setVerifyWorktree(e.target.checked);
+                      report('');
+                    }}
+                  />
+                  {TEXT.localCheck}
+                </label>
+              )}
             </div>
             {tooLong && (
               <p role="alert" className="text-danger">
@@ -309,9 +331,13 @@ function Review({ projectId, initialText = '', onClose }: Props) {
             {preview.reference ? (
               <div className="rounded-control border border-line bg-sub px-3 py-2">
                 <span className="font-semibold text-success" title={preview.reference.head}>
-                  {TEXT.compared(preview.reference.head)}
+                  {preview.reference.worktree
+                    ? TEXT.localCompared(preview.reference.head)
+                    : TEXT.compared(preview.reference.head)}
                 </span>
-                <p className="text-sm text-muted">{TEXT.baseHelp}</p>
+                <p className="text-sm text-muted">
+                  {preview.reference.worktree ? TEXT.localHelp : TEXT.baseHelp}
+                </p>
               </div>
             ) : (
               <p className="text-sm text-muted">{TEXT.noBase}</p>

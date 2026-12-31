@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SecretDetector, pathKey } from '../../../modules/sentinel/public';
-import type { PatchPreview } from '../../../shared/contracts/ipc/patch-review';
+import { patchInputSchema, type PatchPreview } from '../../../shared/contracts/ipc/patch-review';
 import { PatchReviewService } from './patch-review';
 import { PatchBase, type PatchSource } from './patch-base';
 
@@ -35,7 +35,7 @@ function fixture() {
   const files = new Map([[file, 'privado\r\nigual\r\nantes\r\n']]);
   const blobs = new Map([[file, 'abcd123'.padEnd(40, '0')]]);
   const snapshot = { head: '8'.repeat(40), files, blobs };
-  const load = vi.fn(async () => snapshot);
+  const load = vi.fn<PatchSource['snapshot']>(async () => snapshot);
   const consent = vi.fn(async () => true);
   const source: PatchSource = {
     guard: {
@@ -94,6 +94,37 @@ describe('Comparación de propuestas con HEAD', () => {
     expect((await ctx.read(ref, { ...input, text: input.text.replace('+nuevo', '+otro') })).ok).toBe(false);
     expect((await ctx.read({ ...ref, id: 'otro' })).ok).toBe(false);
     expect(ctx.load).toHaveBeenCalledTimes(1);
+  });
+  it('[RF-PROJ-010] no amplía ni degrada el permiso local al preparar y nunca devuelve huellas de trabajo', async () => {
+    const ctx = fixture();
+    const request = { ...input, verifyWorktree: true };
+    expect(patchInputSchema.safeParse({ ...request, verifyHead: false }).success).toBe(false);
+    const head = await ctx.verify();
+    expect((await ctx.read({ ...head, worktree: true }, request)).ok).toBe(false);
+    expect(ctx.load).toHaveBeenCalledTimes(1);
+    expect((await ctx.read(undefined, request)).ok).toBe(false);
+    ctx.load.mockResolvedValue({ ...ctx.snapshot, workingHashes: new Map([[file, 'a'.repeat(64)]]) });
+    const local = await ctx.read(undefined, request);
+    if (!local.ok) throw Error('Falta comprobante local');
+    expect(local.value).toEqual({ head: ctx.snapshot.head, id: expect.any(String), worktree: true });
+    expect((await ctx.read({ head: local.value.head, id: local.value.id })).ok).toBe(false);
+    expect(ctx.load).toHaveBeenCalledTimes(3);
+    expect((await ctx.read(local.value, request)).ok).toBe(true);
+    expect(ctx.load).toHaveBeenLastCalledWith(project.path, [file], true);
+  });
+  it('[RF-PROJ-014] un cambio de bytes locales revoca el comprobante aunque se recupere el contenido original', async () => {
+    const ctx = fixture();
+    const request = { ...input, verifyWorktree: true };
+    const workingHashes = new Map([[file, 'a'.repeat(64)]]);
+    ctx.load.mockResolvedValue({ ...ctx.snapshot, workingHashes });
+    const initial = await ctx.read(undefined, request);
+    if (!initial.ok) throw Error('Falta comprobante local');
+    workingHashes.set(file, 'b'.repeat(64));
+    expect((await ctx.read(initial.value, request)).ok).toBe(false);
+    workingHashes.set(file, 'a'.repeat(64));
+    expect((await ctx.read(initial.value, request)).ok).toBe(false);
+    expect(ctx.load).toHaveBeenCalledTimes(2);
+    expect(ctx.consent).toHaveBeenCalledTimes(1);
   });
   it('[RF-PROJ-014] invalida una referencia al expirar o cambiar el proyecto', async () => {
     const ctx = fixture();

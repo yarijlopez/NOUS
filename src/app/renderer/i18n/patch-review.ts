@@ -10,6 +10,11 @@ export const patchReviewText = {
   gitCheck: 'Comparar con el último commit de Git',
   gitDetail:
     'Hasta 8 archivos. Revisa las líneas originales de HEAD, sin incluir cambios locales sin confirmar.',
+  localCheck: 'Verificar también la copia local',
+  localDetail: 'Lee los archivos completos de tu carpeta. Si difieren del commit, se detiene la revisión.',
+  localCompared: (head: string) => 'Copia local cotejada con HEAD · ' + head.slice(0, 12),
+  localHelp:
+    'El contenido coincide, salvo posibles diferencias entre LF y CRLF. Al preparar la selección se comprobarán otra vez el commit y los bytes locales. El permiso vence en 10 minutos.',
   noBase: 'Solo texto · Sin cotejo con Git',
   compared: (head: string) => 'Líneas cotejadas con HEAD · ' + head.slice(0, 12),
   baseHelp: 'Se volverá a comprobar el commit al preparar la selección. La comparación vence en 10 minutos.',

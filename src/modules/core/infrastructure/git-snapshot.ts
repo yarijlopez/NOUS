@@ -1,31 +1,14 @@
-// RF-PROJ-010/014. Solo la base confirmada en Git. No consulta el índice ni abre archivos del árbol de trabajo.
+// RF-PROJ-010/014. Base en Git y cotejo adicional de archivos locales solo bajo consentimiento.
 import { createHash } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { PathGuard, pathKey } from '../../sentinel/public';
+import { prepareWorkingCheck } from './working-copy';
 import type { GitRunner } from './git-service';
 
 const FILE_LIMIT = 256 * 1024;
 const TOTAL_LIMIT = 1024 * 1024;
 const OID = /^(?!0+$)[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
-const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?: *\.|$)/i;
-
-function validPath(name: string) {
-  return (
-    name.length <= 240 &&
-    !PathGuard.checkSyntax('C:\\' + name) &&
-    name.normalize('NFKC') === name &&
-    name
-      .split('/')
-      .every(
-        (part) =>
-          /^[\p{Script=Latin}\d_@+-][\p{Script=Latin}\d_@+. -]*$/u.test(part) &&
-          !/[ .]$/.test(part) &&
-          !RESERVED.test(part),
-      )
-  );
-}
-
 function samePath(value: string, expected: string) {
   return !PathGuard.checkSyntax(value) && pathKey(value.replaceAll('/', '\\')) === pathKey(expected);
 }
@@ -99,17 +82,19 @@ export async function readGitSnapshot(
   run: GitRunner,
   root: string,
   paths: readonly string[],
+  verifyWorktree = false,
 ): Promise<{
   head: string;
   files: ReadonlyMap<string, string>;
   blobs: ReadonlyMap<string, string>;
+  workingHashes?: ReadonlyMap<string, string>;
 } | null> {
   try {
     const names = [...paths];
     if (
       names.length === 0 ||
       names.length > 8 ||
-      !names.every(validPath) ||
+      !names.every(PathGuard.isReviewPath) ||
       new Set(names.map(pathKey)).size !== names.length
     )
       return null;
@@ -162,6 +147,9 @@ export async function readGitSnapshot(
     if (!head || !/^commit\r?\n$/.test(await git('cat-file', '-t', head))) return null;
     const entries = parseTree(await git('ls-tree', '-zl', head, '--', ...names), names, head.length);
     if (!entries) return null;
+    const verify = verifyWorktree
+      ? await prepareWorkingCheck(run, base, names, FILE_LIMIT, TOTAL_LIMIT)
+      : undefined;
     const files = new Map<string, string>();
     const blobs = new Map<string, string>();
     for (const [name, { oid, size }] of entries) {
@@ -170,8 +158,9 @@ export async function readGitSnapshot(
       files.set(name, text);
       blobs.set(name, oid);
     }
+    const workingHashes = await verify?.(files);
     if (!(await localRepository(base)) || (await readHead()) !== head) return null;
-    return { head, files, blobs };
+    return workingHashes ? { head, files, blobs, workingHashes } : { head, files, blobs };
   } catch {
     return null;
   }

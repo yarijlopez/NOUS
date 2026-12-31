@@ -38,13 +38,21 @@ La preparación carece de permisos para escribir o ejecutar el parche. El proyec
 
 ### Cotejo opcional con Git
 
-Al marcar «Comparar con el último commit de Git», un diálogo nativo pide permiso para leer los objetos correspondientes a las rutas indicadas. Muestra la raíz registrada. La comparación usa los blobs originales del commit local sin consultar el índice ni el contenido de los archivos de trabajo. Se cotejan las líneas de contexto y eliminación en su posición exacta, y el prefijo de objeto antiguo si lo indica el diff. No se puede determinar a partir de un diff pegado en qué commit se escribió. Las líneas locales sin confirmar quedan fuera de la comparación.
+Al marcar únicamente «Comparar con el último commit de Git», un diálogo nativo pide permiso para leer los objetos correspondientes a las rutas indicadas. Muestra la raíz registrada. La comparación usa los blobs originales del commit local sin consultar el índice ni el contenido de los archivos de trabajo. Se cotejan las líneas de contexto y eliminación en su posición exacta, y el prefijo de objeto antiguo si lo indica el diff. No se puede determinar a partir de un diff pegado en qué commit se escribió. Las líneas locales sin confirmar quedan fuera de la comparación.
 
 El cotejo admite un máximo de ocho archivos normales de texto UTF-8 con salto final, hasta 256 KiB por archivo y 1 MiB en conjunto. Exige una raíz Git propia y excluye proyectos registrados superpuestos, repositorios enlazados, objetos compartidos mediante alternates, archivos marcados como ejecutables e inserciones sin contexto. Las comprobaciones de rutas y metadatos no son una garantía de aislamiento físico de toda la información interna de un repositorio manipulado. Usa esta opción en repositorios locales de confianza.
 
 El proceso principal vincula durante diez minutos la última comparación a la ventana y su marco, al proyecto, al diff, al commit y a las huellas de los archivos. Al preparar vuelve a comprobar la base. Si detecta un conflicto, borra la selección y permite revisar de nuevo el texto original. El documento preparado para copiar es una instantánea. La comparación ni bloquea Git ni concede permiso de escritura. La prueba en `tests/e2e/patch-base.spec.ts` confirma el rechazo tras cambiar de commit incluso si el árbol de Git es idéntico.
 
-Quedan pendientes el contraste con el árbol de trabajo, la aprobación de escritura vinculada a las huellas, los artefactos previos, el diario de aplicación, la verificación y la recuperación de cambios parciales de RF-PROJ-010 y RF-PROJ-014.
+### Comparación con la copia de trabajo
+
+«Verificar también la copia local» añade una lectura opcional de los archivos indicados en la propuesta. El diálogo identifica la carpeta, las rutas y el alcance. Si cancelas, NOUS no abre los archivos. El permiso de Git por sí solo no permite esta lectura. Se conserva el límite de diez minutos. La comparación abarca todo el contenido de cada archivo y admite una conversión uniforme entre LF y CRLF. Si un archivo tiene otros cambios, el revisor se detiene y conserva el diff original.
+
+La opción comprueba los patrones locales de `.gitignore` y `.git/info/exclude`, también para archivos versionados. Se exige que Git descarte la exclusión tanto distinguiendo mayúsculas como ignorándolas. Las reglas globales de la cuenta quedan fuera de este cotejo. Se rechazan los diagnósticos de la comprobación, los archivos de reglas de más de 64 KiB, las rutas con más de 16 componentes, los repositorios anidados, los enlaces detectados y los archivos con varios enlaces físicos. Los límites de tamaño se aplican también a la copia local.
+
+Al preparar la selección, el proceso principal vuelve a comprobar la copia y compara la huella de los bytes locales. Incluso un cambio de finales de línea posterior al cotejo invalida la referencia. El proceso de interfaz recibe únicamente el identificador, el commit y el alcance del permiso. El texto local no se envía a agentes. La revisión de metadatos antes y después de la lectura no bloquea ediciones simultáneas ni garantiza una instantánea atómica en un repositorio manipulado. El índice de Git permanece fuera del cotejo.
+
+Las pruebas de `working-copy.test.ts`, `patch-base.test.ts` y `tests/e2e/patch-base.spec.ts` cubren cancelación, exclusiones, enlaces, cambios fuera del bloque, revocación de la referencia y conservación de los archivos locales en un proyecto sintético. El alcance de RF-PROJ-010 y RF-PROJ-014 sigue siendo parcial. Quedan pendientes la comprobación de cambios preparados en el índice, la aprobación de escritura vinculada a las huellas, los artefactos previos, el diario de aplicación, la verificación posterior y la recuperación de cambios parciales.
 
 ## Memoria
 

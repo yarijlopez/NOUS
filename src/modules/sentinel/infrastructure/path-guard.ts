@@ -75,11 +75,36 @@ export function defaultProtectedLocations(
   return { protectedRoots: roots, protectedExact: exact };
 }
 
+const SOURCE =
+  /\.(?:[cm]?[jt]sx?|css|scss|less|html?|vue|svelte|json|mdx?|txt|rst|csv|xml|ya?ml|toml|sql|py|rb|java|kt|cs|cpp|hpp|c|h|go|rs|php|swift|dart|scala|lua|r|ex|zig)$/i;
+const PRIVATE =
+  /^(?:node_modules|secrets?|credentials?|auth|id_.*|private[_-]?key|psreadline|profile|microsoft\.powershell_profile|consolehost_history|agents|claude|codex)(?:\.|$)/i;
+const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?: *\.|$)/i;
+
 export class PathGuard {
   readonly #opts: PathGuardOptions;
 
   constructor(opts: PathGuardOptions) {
     this.#opts = opts;
+  }
+
+  /** RF-PROJ-010. La vista y el lector comparten la misma lista de rutas relativas elegibles. */
+  static isReviewPath(name: string): boolean {
+    return (
+      name.length <= 240 &&
+      SOURCE.test(name) &&
+      !PathGuard.checkSyntax('C:\\' + name) &&
+      name
+        .split('/')
+        .every(
+          (part) =>
+            /^[\p{Script=Latin}\d_@+-][\p{Script=Latin}\d_@+. -]*$/u.test(part) &&
+            part.normalize('NFKC') === part &&
+            !/[ .]$/.test(part) &&
+            !RESERVED.test(part) &&
+            !PRIVATE.test(part),
+        )
+    );
   }
 
   /** Comprobaciones sintácticas, sin tocar el disco. */
