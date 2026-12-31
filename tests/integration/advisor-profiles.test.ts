@@ -1,27 +1,40 @@
 // VT-05, VT-08. Solo carpetas de laboratorio, sin ejecutables ni perfiles de uso real.
-import { mkdtemp, mkdir, rm, realpath, writeFile, symlink, readFile } from 'node:fs/promises';
+import {
+  mkdtemp,
+  mkdir,
+  rm,
+  realpath,
+  writeFile,
+  symlink,
+  readFile,
+  rmdir,
+  unlink,
+  rename,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { makeProfile, paths } from '../../src/modules/nexus/infrastructure/advisor/profile';
-import { withCli } from '../../src/modules/nexus/infrastructure/advisor/transport';
+import { capture, withCli } from '../../src/modules/nexus/infrastructure/advisor/transport';
+import { openLogin } from '../../src/modules/nexus/infrastructure/advisor/login';
 import type { AdvisorProvider } from '../../src/shared/contracts/advisor/v1';
 
 const projectA = '00000000-0000-4000-8000-000000000001';
 const projectB = '00000000-0000-4000-8000-000000000002';
 async function lab() {
+  const exe = await realpath(process.execPath);
   const root = await realpath(await mkdtemp(join(tmpdir(), 'nous-perfiles-')));
   const tempDir = join(root, 'tmp');
   await mkdir(tempDir);
   return {
     root,
-    open: (provider: AdvisorProvider, projectId: string) =>
+    open: (provider: AdvisorProvider, projectId: string, temporary = tempDir, executable = exe) =>
       makeProfile({
         v: 1,
         type: 'status',
         environmentRoot: root,
-        tempDir,
-        exe: join(root, 'inexistente.exe'),
+        tempDir: temporary,
+        exe: executable,
         data: { projectId, provider },
       }),
     dispose: () => rm(root, { recursive: true, force: true, maxRetries: 3 }),
@@ -70,6 +83,27 @@ it.runIf(process.platform === 'win32')(
 );
 for (const provider of ['codex', 'claude-code'] as const) {
   it.runIf(process.platform === 'win32')(
+    '[RF-NEXUS-020] ' + provider + ' detecta si el archivo cambia bajo la misma ruta antes del arranque',
+    async () => {
+      const test = await lab();
+      const file = join(test.root, 'testigo.txt');
+      try {
+        await writeFile(file, 'ejemplo', { flag: 'wx' });
+        const before = await test.open(provider, projectA, undefined, file);
+        // Solo metadatos del testigo. No se lo entrega al sistema para su ejecución.
+        await before.beforeSpawn?.(before);
+        await rename(file, join(test.root, 'anterior.txt'));
+        await writeFile(file, 'ejemplo', { flag: 'wx' });
+        await expect(before.beforeSpawn?.(before)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        const next = await test.open(provider, projectA, undefined, file);
+        await writeFile(file, 'tamaño diferente');
+        await expect(next.beforeSpawn?.(next)).rejects.toMatchObject({ code: 'E-CONFIG' });
+      } finally {
+        await test.dispose();
+      }
+    },
+  );
+  it.runIf(process.platform === 'win32')(
     '[RF-SENTINEL-023] [RF-NEXUS-020] ' + provider + ' aísla el entorno recibido por el hijo y el nieto',
     async () => {
       const test = await lab();
@@ -99,12 +133,10 @@ for (const provider of ['codex', 'claude-code'] as const) {
             stdio: ['ignore', 'inherit', 'ignore'], windowsHide: true, timeout: 5000
           });
         `;
-        const states = await withCli(
-          { ...profile, exe: process.execPath },
-          ['-e', child],
-          AbortSignal.timeout(10000),
-          async (pipe) => [await pipe.read(), await pipe.read()],
-        );
+        const states = await withCli(profile, ['-e', child], AbortSignal.timeout(10000), async (pipe) => [
+          await pipe.read(),
+          await pipe.read(),
+        ]);
         const expected = {
           absent: true,
           own: true,
@@ -126,10 +158,17 @@ for (const provider of ['codex', 'claude-code'] as const) {
         const { home, cwd, config } = paths(test.root, provider, projectA);
         await test.open(provider, projectA);
         for (const file of [
+          join(test.root, 'CLAUDE.local.md'),
+          join(test.root, 'profiles', 'AGENTS.override.md'),
+          join(test.root, 'profiles', provider, '.mcp.json'),
           join(home, 'AGENTS.md'),
+          join(home, 'CLAUDE.local.md'),
           join(cwd, 'CLAUDE.md'),
           join(cwd, '.mcp.json'),
+          join(cwd, 'cualquier-archivo.txt'),
           join(config, 'config.toml'),
+          join(config, 'AGENTS.override.md'),
+          join(config, 'CLAUDE.local.md'),
           join(config, 'settings.local.json'),
           join(config, 'hooks.json'),
         ]) {
@@ -141,6 +180,92 @@ for (const provider of ['codex', 'claude-code'] as const) {
         expect(other.cwd).not.toBe(cwd);
       } finally {
         await test.dispose();
+      }
+    },
+  );
+  it.runIf(process.platform === 'win32')(
+    '[RF-NEXUS-020] ' + provider + ' vuelve a comprobar el perfil entre procesos, incluido el acceso',
+    async () => {
+      const test = await lab();
+      try {
+        const profile = await test.open(provider, projectA);
+        const signal = AbortSignal.timeout(10_000);
+        await capture(
+          profile,
+          ['-e', "require('node:fs').writeFileSync('testigo.txt', 'conservar')"],
+          signal,
+        );
+        await expect(capture(profile, ['--version'], signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        await expect(openLogin(profile, signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        const marker = join(profile.cwd, 'testigo.txt');
+        expect(await readFile(marker, 'utf8')).toBe('conservar');
+        await unlink(marker);
+        const ancestor = join(test.root, 'profiles', provider, 'AGENTS.override.md');
+        await writeFile(ancestor, 'testigo');
+        await expect(capture(profile, ['--version'], signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        await unlink(ancestor);
+        const otherExe = { ...profile, exe: join(test.root, 'inexistente.exe') };
+        await expect(capture(otherExe, ['--version'], signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        await expect(openLogin(otherExe, signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        expect(await capture(profile, ['--version'], signal)).toBe(process.version);
+      } finally {
+        await test.dispose();
+      }
+    },
+  );
+  it.runIf(process.platform === 'win32')(
+    '[RF-SENTINEL-007] [RF-NEXUS-020] ' + provider + ' impide redirigir subdirectorios tras crear el perfil',
+    async () => {
+      const test = await lab();
+      try {
+        const profile = await test.open(provider, projectA);
+        const other = await test.open(provider, projectB);
+        for (const dir of [
+          profile.cwd,
+          profile.config,
+          profile.env['APPDATA'],
+          profile.env['LOCALAPPDATA'],
+          profile.env['TEMP'],
+        ]) {
+          if (!dir) throw new Error('Falta una carpeta del perfil sintético.');
+          await rmdir(dir);
+          await symlink(other.cwd, dir, 'junction');
+          await expect(capture(profile, ['--version'], AbortSignal.timeout(5000))).rejects.toMatchObject({
+            code: 'E-CONFIG',
+          });
+          await expect(test.open(provider, projectA)).rejects.toMatchObject({ code: 'E-CONFIG' });
+          await unlink(dir);
+          await mkdir(dir);
+        }
+        expect((await test.open(provider, projectB)).cwd).toBe(other.cwd);
+      } finally {
+        await test.dispose();
+      }
+    },
+  );
+  it.runIf(process.platform === 'win32')(
+    '[RF-SENTINEL-023] ' + provider + ' limita los temporales a su raíz exclusiva y mantiene TEMP y TMP',
+    async () => {
+      const test = await lab();
+      const other = await lab();
+      try {
+        const temp = join(test.root, 'temp');
+        await mkdir(temp);
+        const profile = await test.open(provider, projectA, temp);
+        expect(profile.env['TEMP']).toBe(join(temp, 'advisor-' + projectA + '-' + provider));
+        expect(profile.env['TMP']).toBe(profile.env['TEMP']);
+        for (const dir of [test.root, profile.cwd, other.root]) {
+          await expect(test.open(provider, projectA, dir)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        }
+        for (const key of ['TEMP', 'TMP', 'HOME']) {
+          const spec = { ...profile, env: { ...profile.env, [key]: other.root } };
+          await expect(capture(spec, ['--version'], AbortSignal.timeout(5000))).rejects.toMatchObject({
+            code: 'E-CONFIG',
+          });
+        }
+      } finally {
+        await test.dispose();
+        await other.dispose();
       }
     },
   );
@@ -158,6 +283,9 @@ for (const provider of ['codex', 'claude-code'] as const) {
         await symlink(b.cwd, a.home, 'junction');
         await expect(test.open(provider, projectA)).rejects.toMatchObject({ code: 'E-CONFIG' });
         expect(await readFile(marker, 'utf8')).toBe('solo B');
+        // El testigo también impide abrir B hasta que el propio laboratorio lo retira.
+        await expect(test.open(provider, projectB)).rejects.toMatchObject({ code: 'E-CONFIG' });
+        await unlink(marker);
         expect((await test.open(provider, projectB)).cwd).toBe(b.cwd);
       } finally {
         await test.dispose();

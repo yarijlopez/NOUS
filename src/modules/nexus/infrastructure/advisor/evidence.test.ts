@@ -36,6 +36,9 @@ it.each(['codex', 'claude-code'] as const)(
           id,
           provider,
           version,
+          adapter_version: revision,
+          binary_sha256: sha('ejecutable ficticio'),
+          scope: 'texto_sin_herramientas',
           result: 'superada',
           observacion: 'Datos sintéticos de la prueba de contrato.',
           evidencias: ['Doble de ' + id],
@@ -63,6 +66,34 @@ it.each(['codex', 'claude-code'] as const)(
       expect(await check()).toBe('binary');
       await writeFile(profile.exe, 'ejecutable ficticio');
       expect(await check()).toBe('verified');
+      // Un acta nueva con una huella actualizada no convierte un informe ajeno en evidencia válida.
+      const first = items.find(({ id }) => id === 'ISO-01');
+      if (!first) throw Error('Falta el informe de configuración');
+      const input = join(files, first.id + '.json');
+      for (const patch of [
+        { adapter_version: 'advisor-text-4' },
+        { binary_sha256: sha('otro ejecutable') },
+        { scope: 'otro' },
+        { scope: undefined, adapter_version: undefined, binary_sha256: undefined },
+      ]) {
+        const unrelated = JSON.stringify({ ...JSON.parse(first.body), ...patch });
+        const modified = JSON.stringify({
+          ...record,
+          cases: record.cases.map((c) => (c.id === first.id ? { ...c, sha256: sha(unrelated) } : c)),
+        });
+        await writeFile(input, unrelated);
+        await writeFile(file, modified);
+        await writeFile(pin, sha(modified));
+        expect(await check()).toBe('case');
+      }
+      await writeFile(input, first.body);
+      // Incluso con los informes y la aprobación íntegros, el adaptador anterior ya no es válido.
+      const old = JSON.stringify({ ...record, adapter_version: 'advisor-text-4' });
+      await writeFile(file, old);
+      await writeFile(pin, sha(old));
+      expect(await check()).toBe('invalid');
+      await writeFile(file, data);
+      await writeFile(pin, sha(data));
       if (provider === 'claude-code') {
         // Aunque se apruebe la huella, un acta incompleta no debe habilitar el canal.
         for (const required of ['PoC-11', 'DP-02']) {
@@ -83,10 +114,6 @@ it.each(['codex', 'claude-code'] as const)(
       expect(await check()).toBe('binary');
       await writeFile(join(files, 'ISO-12.json'), '{}');
       expect(await check()).toBe('case');
-      const old = JSON.stringify({ ...record, adapter_version: 'advisor-text-3' });
-      await writeFile(file, old);
-      await writeFile(pin, sha(old));
-      expect(await check()).toBe('invalid');
     } finally {
       await rm(root, { recursive: true, force: true });
     }

@@ -23,6 +23,10 @@ export function loginArguments(provider: Profile['provider']) {
 
 export async function openLogin(profile: Profile, signal: AbortSignal): Promise<void> {
   cancelled(signal);
+  if (profile.beforeSpawn) {
+    await profile.beforeSpawn(profile);
+    cancelled(signal);
+  }
   // Sin tuberías, registros ni PTY. Ni siquiera una URL temporal pasa por NOUS.
   const child = spawn(profile.exe, loginArguments(profile.provider), {
     env: profile.env,

@@ -39,6 +39,7 @@ export interface ProcessSpec {
   exe: string;
   cwd: string;
   env: Record<string, string>;
+  beforeSpawn?: (spec: ProcessSpec) => Promise<void>;
 }
 
 export async function* decodeFrames(stream: AsyncIterable<Buffer>) {
@@ -69,6 +70,10 @@ export async function withCli<T>(
   work: (p: Pipe, stream: AsyncGenerator<string>) => Promise<T>,
 ): Promise<T> {
   cancelled(signal);
+  if (spec.beforeSpawn) {
+    await spec.beforeSpawn(spec);
+    cancelled(signal);
+  }
   const child = spawn(spec.exe, args, {
     cwd: spec.cwd,
     env: spec.env,

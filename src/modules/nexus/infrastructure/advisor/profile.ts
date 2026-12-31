@@ -1,8 +1,8 @@
-import { lstat, mkdir, realpath } from 'node:fs/promises';
+import { lstat, mkdir, opendir, realpath } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import type { AdvisorProvider, AdvisorFrame } from '../../../../shared/contracts/advisor/v1';
 import { buildChildEnv, isWithin, pathKey, PathGuard } from '../../../sentinel/public';
-import { requirePolicy, type ProcessSpec } from './transport';
+import { Failure, requirePolicy, type ProcessSpec } from './transport';
 
 type Start = Exclude<AdvisorFrame, { type: 'cancel' }>;
 export interface Profile extends ProcessSpec {
@@ -40,6 +40,7 @@ export async function locateAdvisor(provider: AdvisorProvider, base: NodeJS.Proc
 export async function checkDirectory(dir: string) {
   const checked = await new PathGuard({ protectedRoots: [], protectedExact: [] }).canonicalDirectory(dir);
   requirePolicy(checked.ok && checked.value.key === pathKey(resolve(dir)));
+  requirePolicy((await lstat(dir)).isDirectory());
   return checked.value.canonical;
 }
 async function folder(parent: string, name: string) {
@@ -50,7 +51,6 @@ async function folder(parent: string, name: string) {
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
   }
-  requirePolicy(!(await lstat(path)).isSymbolicLink());
   return checkDirectory(path);
 }
 async function absent(path: string) {
@@ -66,33 +66,68 @@ export function paths(root: string, provider: AdvisorProvider, projectId: string
   return { home, config: join(home, 'config'), cwd: join(home, 'workspace') };
 }
 
+const markers = [
+  '.codex',
+  '.claude',
+  '.mcp.json',
+  '.agents',
+  '.git',
+  'AGENTS.md',
+  'AGENTS.override.md',
+  'CLAUDE.md',
+  'CLAUDE.local.md',
+];
+const configMarkers = [
+  ...markers,
+  'config.toml',
+  'settings.json',
+  'settings.local.json',
+  'hooks.json',
+  'hooks',
+  'skills',
+  'agents',
+];
+// Solo se comprueban nombres concretos en los ancestros que pertenecen a NOUS y en config.
+// No se enumeran los archivos del perfil ni se abre ningún archivo de autenticación.
+async function checkMarkers(dir: string, names: string[]) {
+  for (const name of names) requirePolicy(await absent(join(dir, name)));
+}
+async function emptyWorkspace(cwd: string) {
+  const directory = await opendir(cwd);
+  try {
+    requirePolicy((await directory.read()) === null);
+  } finally {
+    await directory.close();
+  }
+}
+
+// Compara los arranques de una misma operación. La huella del acta se comprueba aparte.
+async function executableStamp(exe: string) {
+  requirePolicy(!PathGuard.checkSyntax(exe));
+  const file = await lstat(exe, { bigint: true });
+  requirePolicy(file.isFile() && pathKey(await realpath(exe)) === pathKey(resolve(exe)));
+  return [file.dev, file.ino, file.size, file.mtimeNs, file.ctimeNs, file.birthtimeNs].join('/');
+}
+
 export async function makeProfile(frame: Start): Promise<Profile> {
   const { provider, projectId } = frame.data;
+  const exe = frame.exe;
   const root = await checkDirectory(frame.environmentRoot);
+  const requestedTemp = resolve(frame.tempDir);
+  requirePolicy(
+    isWithin(root, requestedTemp) &&
+      pathKey(root) !== pathKey(requestedTemp) &&
+      !isWithin(join(root, 'profiles'), requestedTemp),
+  );
+  const tempRoot = await checkDirectory(frame.tempDir);
   const profiles = await folder(root, 'profiles');
   const p = await folder(profiles, provider);
   const home = await folder(p, projectId);
   const config = await folder(home, 'config');
   const cwd = await folder(home, 'workspace');
-  const temp = await folder(await checkDirectory(frame.tempDir), 'advisor-' + projectId + '-' + provider);
-  // No se abre ningún archivo de autenticación, ni siquiera durante el diagnóstico.
-  for (const key of ['.codex', '.claude', '.mcp.json', 'AGENTS.md', 'CLAUDE.md', '.agents', '.git']) {
-    requirePolicy(await absent(join(cwd, key)));
-    requirePolicy(await absent(join(home, key)));
-  }
-  for (const key of [
-    'config.toml',
-    'AGENTS.md',
-    'CLAUDE.md',
-    'settings.json',
-    'settings.local.json',
-    'hooks.json',
-    'hooks',
-    'skills',
-    'agents',
-  ]) {
-    requirePolicy(await absent(join(config, key)));
-  }
+  const temp = await folder(tempRoot, 'advisor-' + projectId + '-' + provider);
+  const roaming = await folder(home, 'roaming');
+  const local = await folder(home, 'local');
   const sys = process.env['SystemRoot'];
   requirePolicy(sys && !PathGuard.checkSyntax(sys));
   const env = buildChildEnv({
@@ -103,8 +138,8 @@ export async function makeProfile(frame: Start): Promise<Profile> {
       ComSpec: join(sys, 'System32', 'cmd.exe'),
       USERPROFILE: home,
       HOME: home,
-      APPDATA: await folder(home, 'roaming'),
-      LOCALAPPDATA: await folder(home, 'local'),
+      APPDATA: roaming,
+      LOCALAPPDATA: local,
       ...(provider === 'codex'
         ? { CODEX_HOME: config }
         : {
@@ -125,5 +160,31 @@ export async function makeProfile(frame: Start): Promise<Profile> {
           }),
     },
   });
-  return { root, provider, exe: frame.exe, config, cwd, env };
+  // Cada proceso puede haber dejado cambios, incluso el que solo devolvió la versión.
+  // Revalidar sin crear ni borrar nada y sin recorrer directorios ajenos a este perfil.
+  const expectedEnv = Object.entries(env);
+  let initialStamp: string | undefined;
+  const beforeSpawn = async (spec: ProcessSpec) => {
+    try {
+      for (const dir of [root, profiles, p, home, config, roaming, local, tempRoot, temp, cwd])
+        await checkDirectory(dir);
+      for (const dir of [root, profiles, p, home]) await checkMarkers(dir, markers);
+      await checkMarkers(config, configMarkers);
+      await emptyWorkspace(cwd);
+      const stamp = await executableStamp(exe);
+      initialStamp ??= stamp;
+      requirePolicy(
+        stamp === initialStamp &&
+          spec.exe === exe &&
+          spec.cwd === cwd &&
+          Object.keys(spec.env).length === expectedEnv.length &&
+          expectedEnv.every(([key, value]) => spec.env[key] === value),
+      );
+    } catch {
+      throw new Failure('E-CONFIG');
+    }
+  };
+  const profile = { root, provider, exe, config, cwd, env, beforeSpawn };
+  await beforeSpawn(profile);
+  return profile;
 }

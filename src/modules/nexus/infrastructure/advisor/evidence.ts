@@ -9,7 +9,7 @@ import { pathKey } from '../../../sentinel/public';
 import type { Profile } from './profile';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const revision = 'advisor-text-4';
+export const revision = 'advisor-text-5';
 const proof = z.strictObject({ id: z.string(), result: z.literal('superada'), sha256: digest });
 export const report = z.strictObject({
   kind: z.literal('suite_aislamiento'),
@@ -90,6 +90,9 @@ export async function verifyEvidence(profile: Profile, version: string): Promise
         id: z.literal(proof.id),
         version: z.literal(version),
         provider: z.literal(profile.provider),
+        adapter_version: z.literal(rec.adapter_version),
+        binary_sha256: z.literal(rec.binary_sha256),
+        scope: z.literal(rec.scope),
         result: z.literal('superada'),
         observacion: z.string().trim().min(24),
         evidencias: z.array(z.string().trim().min(1)).nonempty(),
