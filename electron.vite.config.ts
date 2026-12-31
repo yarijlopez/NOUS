@@ -33,6 +33,8 @@ export default defineConfig({
           // Herramienta de credenciales solo para desarrollo (aprovisionamiento, PoC-03, pruebas).
           'credential-tool': resolve(__dirname, 'src/app/main/tools/credential-tool.ts'),
           // Proceso auxiliar de agentes (utilityProcess): solo el adaptador simulado en M0.
+          'advisor-host': resolve(__dirname, 'src/app/hosts/advisor-host/index.ts'),
+          'pty-host': resolve(__dirname, 'src/app/hosts/pty-host/index.ts'),
           'agent-host': resolve(__dirname, 'src/app/hosts/agent-host/index.ts'),
         },
       },
@@ -46,6 +48,7 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, 'src/app/renderer'),
     build: {
+      assetsInlineLimit: 0,
       rollupOptions: { input: resolve(__dirname, 'src/app/renderer/index.html') },
     },
     plugins: [react(), tailwindcss(), fontLicenses()],

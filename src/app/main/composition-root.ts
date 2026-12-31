@@ -35,6 +35,8 @@ import type { EnvironmentSelection } from './environment';
 import { agentStoreOn, auditStoreOn } from './bridges/memory-bridges';
 import { spawnAgentHost } from './hosts/agent-host-channel';
 import { createIpcGateway, type GatewayAuditEntry } from './ipc/gateway';
+import { registerBackup } from './ipc/backup';
+import { ManualBackupService } from './services/manual-backup';
 import { registerChannels } from './ipc/channels-v1';
 import { toRunView, type CoreServices, type Runtime } from './runtime';
 import { isTrustedSender, type TrustedSenders } from './ipc/sender';
@@ -397,13 +399,25 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
     toRunView,
     log,
   };
-  registerChannels(gateway, runtime);
+  registerBackup(
+    gateway,
+    runtime,
+    new ManualBackupService({
+      environment,
+      appVersion: app.getVersion(),
+      runtimePassword: () => reveal('postgres.runtime'),
+      storage: electronSafeStorage,
+      detector,
+    }),
+  );
+  const sessions = registerChannels(gateway, runtime, detector);
 
   return {
     trusted,
     runtime,
     async shutdown() {
       clearInterval(poll);
+      await sessions.dispose();
       await booted;
       await core?.orchestrator.shutdown().catch(() => undefined);
       await host.stop(2_000).catch(() => undefined);

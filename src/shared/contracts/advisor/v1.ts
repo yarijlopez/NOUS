@@ -1,0 +1,79 @@
+// RF-NEXUS-002, 004, 010. Consulta de texto sin sesión de terminal ni operaciones sobre archivos.
+import { z } from 'zod';
+import { UUID_PATTERN } from '../../kernel/ids';
+
+export const AdvisorProviderSchema = z.enum(['codex', 'claude-code']);
+export type AdvisorProvider = z.infer<typeof AdvisorProviderSchema>;
+export const AdvisorTargetSchema = z.strictObject({
+  projectId: z.string().regex(UUID_PATTERN),
+  provider: AdvisorProviderSchema,
+});
+export type AdvisorTarget = z.infer<typeof AdvisorTargetSchema>;
+export const AdvisorAskSchema = AdvisorTargetSchema.extend({
+  prompt: z
+    .string()
+    .min(1)
+    .max(32_000)
+    .refine((s) => Boolean(s.trim()) && !s.includes('\0')),
+});
+export type AdvisorAsk = z.infer<typeof AdvisorAskSchema>;
+export const AdvisorStatusSchema = z.strictObject({
+  provider: AdvisorProviderSchema,
+  installed: z.boolean(),
+  version: z
+    .string()
+    .regex(/^\d+\.\d+\.\d+$/)
+    .max(40)
+    .nullable(),
+  authentication: z.enum(['correcta', 'requerida', 'desconocida']),
+  available: z.boolean(),
+  detail: z.string().max(600),
+  loginCommand: z.string().max(8_192).nullable(),
+});
+export type AdvisorStatus = z.infer<typeof AdvisorStatusSchema>;
+const tokens = z.int().nonnegative();
+const usage = z.discriminatedUnion('measurement', [
+  z.strictObject({ measurement: z.literal('medido'), inputTokens: tokens, outputTokens: tokens }),
+  z.strictObject({ measurement: z.literal('no_disponible'), inputTokens: z.null(), outputTokens: z.null() }),
+]);
+export type AdvisorUsage = z.infer<typeof usage>;
+const failure = z.strictObject({
+  ok: z.literal(false),
+  code: z.enum([
+    'E-AUTH',
+    'E-CONFIG',
+    'E-CANCELLED',
+    'E-TIMEOUT',
+    'E-PROVIDER',
+    'E-RATE',
+    'E-NET',
+    'E-VALIDATION',
+  ]),
+  message: z.string().min(1).max(600),
+});
+export type AdvisorFailure = z.infer<typeof failure>;
+export const AdvisorReplySchema = z.discriminatedUnion('ok', [
+  z.strictObject({ ok: z.literal(true), text: z.string().min(1).max(64_000), usage }),
+  failure,
+]);
+export type AdvisorReply = z.infer<typeof AdvisorReplySchema>;
+
+// Solo main genera la identidad y las rutas de arranque del auxiliar. Una instancia por operación.
+const Path = z
+  .string()
+  .min(3)
+  .max(4096)
+  .regex(/^[a-z]:[\\/]/i)
+  .refine((s) => !s.includes('\0'));
+const startup = z.strictObject({ v: z.literal(1), exe: Path, environmentRoot: Path, tempDir: Path });
+export const AdvisorFrameSchema = z.discriminatedUnion('type', [
+  startup.extend({ type: z.literal('status'), data: AdvisorTargetSchema }),
+  startup.extend({ type: z.literal('ask'), data: AdvisorAskSchema }),
+  z.strictObject({ v: z.literal(1), type: z.literal('cancel') }),
+]);
+export type AdvisorFrame = z.infer<typeof AdvisorFrameSchema>;
+export const AdvisorResultSchema = z.discriminatedUnion('type', [
+  z.strictObject({ v: z.literal(1), type: z.literal('status'), data: AdvisorStatusSchema }),
+  z.strictObject({ v: z.literal(1), type: z.literal('ask'), data: AdvisorReplySchema }),
+]);
+export type AdvisorResult = z.infer<typeof AdvisorResultSchema>;

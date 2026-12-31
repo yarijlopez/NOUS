@@ -1,5 +1,6 @@
 // Agentes (RF-STUDIO-004, M1). En M0 solo existen los agentes simulados de la demostración, siempre etiquetados; ningún
 // agente real se muestra ni se habilita antes de superar sus controles (RN-021).
+import { ProviderStatus } from './ProviderStatus';
 import { Panel, Pill, SimulationTag, Unavailable, ViewHeader, EmptyState } from '../components/ui';
 import { t } from '../i18n/es';
 import { useStore } from '../state/store';
@@ -11,6 +12,7 @@ const AGENT_TEXT: Record<string, string> = {
 };
 
 export default function Agents() {
+  const projectId = useStore((s) => s.projects?.activeProjectId);
   const agents = useStore((s) => s.agents);
   const simulated = agents.filter((a) => a.simulated);
   return (
@@ -19,11 +21,15 @@ export default function Agents() {
         {t('agentes.descripcion')}
       </ViewHeader>
       <div className="flex flex-col gap-5">
-        <Panel title={t('agentes.reales')} actions={<Unavailable delivery="M1" />}>
-          <EmptyState icon="shield" title={t('agentes.ninguno.titulo')}>
-            {t('agentes.ninguno.texto')}
-          </EmptyState>
-        </Panel>
+        {projectId ? (
+          <ProviderStatus projectId={projectId} key={projectId} />
+        ) : (
+          <Panel title={t('agentes.reales')} actions={<Unavailable delivery="M1" />}>
+            <EmptyState icon="shield" title={t('agentes.ninguno.titulo')}>
+              {t('agentes.ninguno.texto')}
+            </EmptyState>
+          </Panel>
+        )}
         <Panel title={t('agentes.simulados')} actions={<SimulationTag />}>
           {simulated.length === 0 ? (
             <p className="text-md text-muted">{t('agentes.simulados.sinBase')}</p>

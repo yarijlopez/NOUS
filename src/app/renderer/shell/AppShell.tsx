@@ -1,5 +1,13 @@
 // Shell de NOUS Studio (ARCHITECTURE §23.1; DESIGN_SYSTEM CMP-01 a CMP-03 y §6).
-import { lazy, Suspense, useEffect, useRef, type ComponentType, type LazyExoticComponent } from 'react';
+import {
+  lazy,
+  Suspense,
+  useState,
+  useEffect,
+  useRef,
+  type ComponentType,
+  type LazyExoticComponent,
+} from 'react';
 import type { SystemStatus, ViewId } from '../../../shared/contracts/ipc/channels';
 import { Icon, type IconName } from '../components/Icon';
 import { Pill, Toast } from '../components/ui';
@@ -8,6 +16,10 @@ import { actions, clearNotice, useStore } from '../state/store';
 import { useAppliedPreferences, useEffectiveTheme } from './preferences';
 import { ControlCenter } from '../views/ControlCenter';
 import { Projects } from '../views/Projects';
+
+import { useTerminalDock, TerminalToggle } from '../terminal/Dock';
+const Terminal = lazy(() => import('../terminal/Terminal'));
+const EmptyView = () => null;
 
 // El Centro de control y Proyectos se cargan primero; el resto, bajo demanda (§23.1).
 const lazyView = (load: () => Promise<{ default: ComponentType }>): LazyExoticComponent<ComponentType> =>
@@ -25,6 +37,7 @@ const CONTROL: ViewEntry = { id: 'control', icon: 'grid', label: 'vista.control'
 const VIEWS: readonly ViewEntry[] = [
   CONTROL,
   { id: 'proyectos', icon: 'folder', label: 'vista.projects', component: Projects },
+  { id: 'terminal', icon: 'terminal', label: 'vista.terminal', component: EmptyView },
   {
     id: 'agentes',
     icon: 'users',
@@ -205,7 +218,7 @@ function StatusIndicators() {
   );
 }
 
-function Topbar({ title }: { title: string }) {
+function Topbar({ title, dock }: { title: string; dock: ReturnType<typeof useTerminalDock> }) {
   const tema = useStore((s) => s.prefs.tema);
   const project = useStore(
     (s) => s.projects?.projects.find((p) => p.id === s.projects?.activeProjectId) ?? null,
@@ -224,6 +237,7 @@ function Topbar({ title }: { title: string }) {
           </Pill>
         </span>
         <StatusIndicators />
+        <TerminalToggle dock={dock} />
         <button
           type="button"
           disabled
@@ -255,6 +269,14 @@ export function AppShell() {
   const notice = useStore((s) => s.notice);
   const active = VIEWS.find((v) => v.id === view) ?? CONTROL;
   const Active = active.component;
+  const dock = useTerminalDock(view);
+  const project = useStore(
+    (s) => s.terminalProjects?.projects.find((p) => p.id === s.terminalProjects?.activeProjectId) ?? null,
+  );
+  const [seen, markSeen] = useState(false);
+  useEffect(() => {
+    if (dock.visible) markSeen(true);
+  }, [dock.visible]);
   const main = useRef<HTMLElement>(null);
 
   // Los indicadores se actualizan con los eventos que main publica en su intervalo de sondeo (RF-STUDIO-011).
@@ -269,15 +291,26 @@ export function AppShell() {
   return (
     <div className="grid h-full grid-cols-[228px_minmax(0,1fr)] max-[1250px]:grid-cols-[208px_minmax(0,1fr)]">
       <Sidebar view={active.id} />
-      <div className="flex min-w-0 flex-col">
-        <Topbar title={t(active.label)} />
-        <main ref={main} className="mx-auto w-full max-w-[1600px] flex-1 px-[26px] py-6">
+      <div
+        className="studio"
+        data-dock={dock.full ? 'full' : dock.visible ? 'on' : 'off'}
+        style={
+          { '--h-panel': dock.full || !dock.visible ? '0px' : dock.height + 'px' } as React.CSSProperties
+        }
+      >
+        <Topbar title={t(active.label)} dock={dock} />
+        <main data-page={view} ref={main} className="mx-auto w-full max-w-[1600px] flex-1 px-[26px] py-6">
           <Suspense fallback={<p className="text-md text-muted">{t('cargando')}</p>}>
             <div key={active.id} className="arctic-enter">
               <Active />
             </div>
           </Suspense>
         </main>
+        {(seen || dock.visible) && (
+          <Suspense fallback={null}>
+            <Terminal dock={dock} key={project?.id ?? 'none'} project={project} />
+          </Suspense>
+        )}
       </div>
       {notice ? <Toast notice={notice} onClose={clearNotice} /> : null}
     </div>

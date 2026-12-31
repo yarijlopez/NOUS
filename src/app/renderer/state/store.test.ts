@@ -125,6 +125,18 @@ describe('consistencia del estado frente a respuestas tardías', () => {
   const list = (active: string) => ({ projects: [], activeProjectId: active });
   const nous = () => (window as unknown as { nous: Record<string, Record<string, unknown>> }).nous;
 
+  it('[RF-STUDIO-009] una lectura fallida conserva el último proyecto y la sesión personal', async () => {
+    let available = true;
+    Object.assign(nous(), {
+      projects: { list: () => (available ? okv(list('A')) : Promise.resolve(fail('E-DB'))) },
+    });
+    await actions.refreshProjects();
+    available = false;
+    await actions.refreshProjects();
+    expect(getStoreStateForTests().terminalProjects?.activeProjectId).toBe('A');
+    expect(getStoreStateForTests().projectsError?.code).toBe('E-DB');
+  });
+
   it('[RF-STUDIO-009] el inicio tardío de A no se incorpora al proyecto B', async () => {
     const late = deferred<unknown>();
     const get = vi.fn(() => okv({}));

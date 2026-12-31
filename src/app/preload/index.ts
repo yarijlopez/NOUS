@@ -1,6 +1,7 @@
 // Preload mínimo (ARCHITECTURE §12.2): objeto congelado con una función por operación del contrato.
 // Nunca expone ipcRenderer ni un invoke genérico. Los eventos llegan por un MessagePort dedicado que main entrega
 // una sola vez; el renderer solo recibe lotes ya validados por main, nunca el puerto.
+import { terminal } from './terminal';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   EVENTS_PORT_CHANNEL,
@@ -42,6 +43,20 @@ function deepFreeze<T extends object>(o: T): T {
 }
 
 const api = deepFreeze<NousApi>({
+  terminal,
+  backup: { create: () => invoke(IpcChannel.backupCreate, {}) },
+  notes: {
+    list: (input) => invoke(IpcChannel.notesList, input),
+    change: (input) => invoke(IpcChannel.notesChange, input),
+  },
+  consult: {
+    status: (projectId, provider) => invoke(IpcChannel.consultStatus, { projectId, provider }),
+    preview: (value) => invoke(IpcChannel.consultPreview, value),
+    confirm: (p) => invoke(IpcChannel.consultConfirm, p),
+    submit: (preview, token) => invoke(IpcChannel.consultSubmit, { preview, token }),
+    cancel: (projectId) => invoke(IpcChannel.consultCancel, { projectId }),
+    history: (projectId) => invoke(IpcChannel.consultHistory, { projectId }),
+  },
   contractVersion: IPC_CONTRACT_VERSION,
   system: {
     getInfo: () => invoke(IpcChannel.systemGetInfo, {}),

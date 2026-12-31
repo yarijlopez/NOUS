@@ -28,7 +28,14 @@ const BUILTINS = new Set([...builtinModules, ...builtinModules.map((m) => `node:
 const isBuiltin = (p) => BUILTINS.has(p) || p.startsWith('node:');
 const pkgName = (s) => (s.startsWith('@') ? s.split('/').slice(0, 2).join('/') : s.split('/')[0]);
 const CORE_FORBIDDEN = new Set(['electron', 'pg', 'drizzle-orm', 'drizzle-kit', 'react', 'react-dom']);
-const RENDERER_ALLOWED = new Set(['react', 'react-dom', 'motion']);
+const RENDERER_ALLOWED = new Set([
+  'react',
+  'react-dom',
+  'motion',
+  '@xterm/xterm',
+  '@xterm/addon-fit',
+  '@xterm/addon-search',
+]);
 // Fuentes empaquetadas (OFL-1.1, S-09): el renderer solo puede importar sus hojas CSS, nunca código.
 const RENDERER_FONTS = new Set([
   '@fontsource-variable/inter',
@@ -125,6 +132,7 @@ function checkInternal(a, b) {
         ? 'main no importa el renderer ni el preload'
         : null;
     case 'preload':
+      if (b.kind === 'preload') return null;
       return b.kind === 'contracts' && b.family === 'ipc'
         ? null
         : 'el preload solo importa shared/contracts/ipc';
@@ -138,6 +146,7 @@ function checkInternal(a, b) {
         return null;
       if (b.kind === 'module') {
         if (b.module === 'sentinel' && b.layer === 'public') return null;
+        if (a.host === 'advisor-host' && b.module === 'nexus' && b.layer === 'public') return null;
         if (a.host === 'agent-host' && b.module === 'nexus') return null;
         if (a.host === 'pty-host' && b.module === 'terminal' && b.layer !== 'domain') return null;
       }

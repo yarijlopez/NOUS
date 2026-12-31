@@ -59,3 +59,10 @@ export {
   verifyPool,
   type GuardContext,
 } from './infrastructure/postgres/operations';
+
+export {
+  captureDatabaseSnapshot,
+  SnapshotError,
+  type DatabaseSnapshot,
+  type SnapshotOptions,
+} from './infrastructure/database-backup/postgres-snapshot';

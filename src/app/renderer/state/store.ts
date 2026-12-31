@@ -59,6 +59,8 @@ export interface AppState {
   readonly prefs: Preferences;
   readonly prefsPersisted: boolean;
   readonly projects: ProjectsList | null;
+  // Una respuesta fallida debe ocultar el contexto dudoso, sin desmontar una consola viva.
+  readonly terminalProjects: ProjectsList | null;
   readonly projectsError: AppError | null;
   readonly agents: readonly AgentView[];
   readonly runs: readonly RunView[];
@@ -77,6 +79,7 @@ const initial: AppState = {
   prefs: DEFAULT_PREFERENCES,
   prefsPersisted: false,
   projects: null,
+  terminalProjects: null,
   projectsError: null,
   agents: [],
   runs: [],
@@ -347,7 +350,7 @@ function applyProjects(next: NonNullable<AppState['projects']>, extra: Partial<A
     runsGen++;
     detailGen++;
   }
-  set({ projects: next, ...extra, ...(changed ? EMPTY_RUN_CONTEXT : {}) });
+  set({ projects: next, terminalProjects: next, ...extra, ...(changed ? EMPTY_RUN_CONTEXT : {}) });
   return changed;
 }
 
@@ -383,6 +386,7 @@ export const actions = {
     const epoch = projectsEpoch;
     const r = await api().projects.list();
     if (epoch !== projectsEpoch) return;
+    // Un fallo de lectura no confirma un cambio de proyecto ni debe cerrar su terminal.
     if (!r.ok) return set({ projects: null, projectsError: r.error });
     if (applyProjects(r.value, { projectsError: null })) await actions.refreshRuns();
   },
@@ -461,7 +465,7 @@ export const actions = {
     runsGen++;
     detailGen++;
     contextProjectId = v.activeProjectId;
-    set({ projects: v, ...EMPTY_RUN_CONTEXT });
+    set({ projects: v, terminalProjects: v, projectsError: null, ...EMPTY_RUN_CONTEXT });
     await actions.refreshRuns();
   },
 

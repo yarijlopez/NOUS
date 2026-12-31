@@ -1,0 +1,26 @@
+# Terminal Arctic en NOUS Studio
+
+Incremento del 31 de diciembre de 2026 sobre M0. La petición de la usuaria añade Terminal a la navegación como octava vista y mantiene el panel inferior. Los documentos congelados conservan la especificación de siete vistas. Esta diferencia de alcance queda pendiente de conciliación formal.
+
+## Probar la aplicación
+
+Con el entorno de desarrollo aprovisionado, ejecutar `npm run dev`. En Proyectos, registrar una carpeta de confianza y seleccionarla. Abrir Terminal desde el lateral o pulsar Ctrl + J. Al abrir el módulo, Acoplar abajo devuelve a la última vista y conserva los procesos.
+
+- En la bienvenida, `/ayuda` y `/skills` son acciones locales. Los atajos de herramientas rellenan el comando. Intro inicia una consola real en la carpeta del proyecto y ejecuta la línea indicada. A partir de entonces el intérprete recibe directamente las entradas.
+- Las pestañas personales se ejecutan con los permisos de la cuenta de Windows. Se puede salir de la carpeta. El límite entre proyectos protege el estado de NOUS y las solicitudes de los agentes. Antes de cambiar de proyecto hay que cerrar las sesiones activas.
+- Ctrl + Tab cambia de pestaña, Ctrl + F busca en la salida y Ctrl + I abre o cierra el asistente. Seleccionar texto y pulsar Analizar selección adjunta una copia solamente a esa pestaña. La vista de agentes muestra eventos de la ejecución en curso y permite cancelarla cuando proceda.
+- Agentes ofrece el diagnóstico de Codex y Claude Code con perfiles de NOUS. Una consulta solo sale del equipo cuando los perfiles y controles están disponibles y se confirma la vista previa. Los perfiles de desarrollo quedan excluidos. No se inicia facturación por API.
+- Historial distingue ejecuciones, consultas y memoria manual. Conserva los estados y el consumo de las 50 consultas más recientes por proyecto. Las respuestas, preguntas y selecciones quedan fuera de ese registro. Una nota admite revisión, aprobación motivada, rechazo, archivo y vigencia en UTC. Los límites provisionales son 50 notas por proyecto y 12 versiones por nota. Las notas quedan fuera de los mensajes de IA y del aprendizaje automático.
+- Skills enumera los nombres de directorios con `SKILL.md` en `.agents/skills` del proyecto. El inventario carece de permisos de activación e instalación.
+
+## Límites por entrega
+
+| Bloque | Evidencia y alcance |
+|---|---|
+| M0 | Revisión independiente y pruebas automatizadas de aislamiento, IPC, Git y demos. Sigue pendiente la comprobación entre cuentas de Windows de PoC-03 y la aceptación personal de la interfaz. |
+| M1 | [Adaptadores de texto](../poc/PoC-04-05-advisor.md) y [copia local cifrada](../poc/Respaldo.md). Los seis planes de consulta se prueban con dobles. El presupuesto se estima antes de cada turno y se actualiza con el consumo reportado al terminar. Un turno en curso puede excederlo. |
+| M2 | [ConPTY, sesiones y empaquetado de prueba](../poc/PoC-06-07-terminal.md). Historial interactivo de 10 000 líneas por sesión. Faltan el volcado del excedente, las políticas de retención y la recuperación de procesos tras un fallo. Los agentes de consulta carecen de herramientas de escritura. La confirmación nativa autoriza un envío concreto, sin facultad para aprobar cambios de código. |
+| M3 | Comparación, intercambio de respuestas y síntesis limitados a texto. Automático escoge por disponibilidad. La memoria manual local queda separada de Evolution. [Graphify y METIS](../poc/PoC-08-09.md) siguen en evaluación. |
+| Posterior | La prueba de Windows usa un directorio de aplicación. Quedan pendientes distribución firmada, actualizaciones, macOS, otros proveedores y administración del ciclo de vida de Skills. |
+
+La conexión real requiere autenticación propia y pruebas de aislamiento por binario, versión, configuración y proyecto. El entorno de pruebas siempre bloquea proveedores reales. Para probar el flujo local ejecutar `npm run verify`, `npm run build`, `npm run test:integration` y `npm run test:e2e`. Las pruebas con PostgreSQL usan exclusivamente esquemas de `nous_test`. Las capturas en `out/capturas` usan un repositorio de prueba temporal y quedan fuera del control de versiones.

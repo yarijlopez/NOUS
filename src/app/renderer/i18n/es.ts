@@ -10,6 +10,7 @@ export const es = {
   'navegacion.titulo': 'Navegación',
   'vista.control': 'Centro de control',
   'vista.projects': 'Proyectos',
+  'vista.terminal': 'Terminal',
   'vista.agents': 'Agentes',
   'vista.flows': 'Flujos de trabajo',
   'vista.skills': 'Skills',

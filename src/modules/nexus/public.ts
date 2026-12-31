@@ -14,3 +14,5 @@ export {
 } from './infrastructure/host/host-client';
 // El adaptador simulado y el runtime del host solo los importa src/app/hosts/agent-host (regla de arch:check).
 export { DEMO_PHASE_MS } from './infrastructure/simulated/simulated-adapter';
+export { runAdvisor, sensitivePrompt } from './infrastructure/advisor/runtime';
+export { locateAdvisor, loginInstruction } from './infrastructure/advisor/profile';

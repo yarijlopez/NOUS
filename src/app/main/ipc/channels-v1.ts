@@ -41,7 +41,16 @@ import {
   SystemStatusSchema,
 } from '../../../shared/contracts/ipc/schemas';
 import { fail, ok, type Result } from '../../../shared/kernel/result';
-import type { SensitiveAction } from '../../../modules/sentinel/public';
+import type { SecretDetector, SensitiveAction } from '../../../modules/sentinel/public';
+import { ProjectNotesService } from '../services/project-notes';
+import {
+  notesQuerySchema,
+  noteCommandSchema,
+  notesPageSchema,
+  noteSchema,
+} from '../../../shared/contracts/ipc/notes';
+import { registerConsultations } from './consultations';
+import { registerTerminal } from './terminal';
 import { ProjectGate } from '../services/project-gate';
 import type { IpcGateway } from './gateway';
 
@@ -50,7 +59,7 @@ type UnregisterParams = { readonly projectId: string };
 const DB_MESSAGE =
   'La base de datos no está disponible. Revisa el indicador de PostgreSQL en el Centro de control.';
 
-export function registerChannels(gateway: IpcGateway, rt: Runtime): void {
+export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: SecretDetector) {
   /** Espera al arranque y devuelve los servicios con base de datos, o un fallo E-DB explicativo. */
   const withCore = async <T>(
     corr: string,
@@ -63,10 +72,15 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime): void {
   };
 
   const gate = new ProjectGate();
+  const advisor = registerConsultations(gateway, rt, gate, detector);
+  const terminal = registerTerminal(gateway, rt, gate);
   const exclusive = <T>(corr: string, fn: (c: CoreServices) => Promise<Result<T>>) =>
     gate.run(() => withCore(corr, fn));
   const hasWork = async (c: CoreServices, projectId: string) =>
-    c.orchestrator.hasLiveProject(projectId) || (await c.memory.runs.listActive(projectId)).length > 0;
+    advisor.busy(projectId) ||
+    terminal.busy(projectId) ||
+    c.orchestrator.hasLiveProject(projectId) ||
+    (await c.memory.runs.listActive(projectId)).length > 0;
 
   const listProjects = async (c: CoreServices): Promise<ProjectsList> => {
     const projects = await c.projects.list();
@@ -74,6 +88,43 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime): void {
     return { projects, activeProjectId: projects.some((p) => p.id === active) ? active : null };
   };
 
+  gateway.register({
+    channel: IpcChannel.notesList,
+    kind: 'consulta',
+    input: notesQuerySchema,
+    output: notesPageSchema,
+    maxPerSecond: 10,
+    handle: (input, { correlationId }) =>
+      exclusive(correlationId, async (c) => {
+        if ((await c.preferences.activeProject()) !== input.projectId)
+          return fail('E-VALIDATION', 'Selecciona el proyecto para consultar su memoria.', correlationId);
+        return new ProjectNotesService(c.memory.settings, detector).list(input, correlationId);
+      }),
+  });
+  gateway.register({
+    channel: IpcChannel.notesChange,
+    kind: 'orden',
+    input: noteCommandSchema,
+    output: noteSchema,
+    maxPerSecond: 3,
+    handle: (input, { correlationId }) =>
+      exclusive(correlationId, async (c) => {
+        if ((await c.preferences.activeProject()) !== input.projectId)
+          return fail('E-VALIDATION', 'Selecciona el proyecto para actualizar su memoria.', correlationId);
+        const result = await new ProjectNotesService(c.memory.settings, detector).change(
+          input,
+          correlationId,
+        );
+        if (result.ok)
+          await rt.audit({
+            actor: 'usuaria',
+            action: 'memoria.' + input.action,
+            objectKind: 'nota',
+            objectRef: result.value.id,
+          });
+        return result;
+      }),
+  });
   const projectNames = new Map<string, string>();
   // Versión del proyecto mostrada en el diálogo, ligada al token que emite esa misma confirmación: el desregistro con
   // ese token exige esa versión (ARCHITECTURE §12.3). Una solicitud posterior o denegada no la sustituye.
@@ -171,7 +222,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime): void {
           // RF-STUDIO-009, criterio 2: una ejecución activa impide el cambio.
           return fail(
             'E-CONFLICT',
-            'Hay una ejecución activa en el proyecto actual. Termínala o cancélala antes de cambiar de proyecto.',
+            'Termina la ejecución o cierra las sesiones de terminal antes de cambiar de proyecto.',
             correlationId,
           );
         }
@@ -261,7 +312,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime): void {
         if (confirmed !== null && (await hasWork(c, projectId)))
           return fail(
             'E-CONFLICT',
-            'El proyecto tiene ejecuciones activas. Cancélalas antes de desregistrarlo.',
+            'Cierra las terminales y cancela las ejecuciones del proyecto antes de desregistrarlo.',
             correlationId,
           );
         const r = await c.projects.unregister(projectId, correlationId, confirmed);
@@ -439,4 +490,9 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime): void {
       return ok({ subscribed: true as const });
     },
   });
+  return {
+    async dispose() {
+      await Promise.all([advisor.dispose(), terminal.dispose()]);
+    },
+  };
 }

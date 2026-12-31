@@ -1,0 +1,82 @@
+// IPC v1. Apuntes personales del proyecto, sin facultades de ejecución, promoción ni envío.
+import { z } from 'zod';
+import type { Result } from '../../kernel/result';
+
+export const NOTES_LIMIT = 50;
+export const NOTES_PAGE_SIZE = 6;
+export const NOTES_VERSIONS = 12;
+const kind = z.enum(['decision', 'leccion']);
+const state = z.enum(['pendiente', 'vigente', 'caducada', 'rechazada', 'archivada']);
+const action = z.enum(['create', 'revise', 'approve', 'reject', 'archive']);
+const project = z.strictObject({ projectId: z.uuid() });
+const version = z.int().min(1).max(NOTES_VERSIONS);
+// Los controles invisibles no se borran silenciosamente al guardar una nota.
+const text = (max: number) =>
+  z
+    .string()
+    .max(max)
+    .refine((s) => !/[\p{Cc}\p{Cf}\p{Cs}]/u.test(s.replaceAll('\n', '').replaceAll('\r', '')))
+    .transform((s) => s.replace(/\r\n?/g, '\n').normalize('NFC').trim())
+    .pipe(z.string().max(max));
+const required = (max: number) => text(max).pipe(z.string().min(1));
+const reason = required(200);
+const content = z.strictObject({
+  title: required(100).refine((s) => !s.includes('\n')),
+  body: required(800),
+  context: required(400),
+  alternatives: text(300),
+  validUntil: z.iso.date().nullable(),
+});
+export const sourceSchema = z.strictObject({
+  id: z.uuid(),
+  at: z.iso.datetime(),
+  providers: z
+    .array(z.enum(['codex', 'claude-code']))
+    .min(1)
+    .max(2),
+});
+const target = project.extend({ id: z.uuid(), expectedVersion: version });
+export const noteCommandSchema = z.discriminatedUnion('action', [
+  project.extend({ action: z.literal('create'), kind, content, consultationId: z.uuid().nullable() }),
+  target.extend({ action: z.literal('revise'), content }),
+  target.extend({ action: z.literal('approve'), reason }),
+  target.extend({ action: z.literal('reject'), reason }),
+  target.extend({ action: z.literal('archive'), reason }),
+]);
+
+const revision = z.strictObject({
+  version,
+  at: z.iso.datetime(),
+  by: z.literal('usuaria'),
+  action,
+  reason: reason.nullable(),
+  content,
+});
+export const storedNoteSchema = project.extend({
+  id: z.uuid(),
+  kind,
+  source: sourceSchema.nullable(),
+  revisions: z.array(revision).min(1).max(NOTES_VERSIONS),
+});
+export const noteSchema = storedNoteSchema.extend({ version, state });
+export const notesQuerySchema = project.extend({
+  query: text(100).optional(),
+  kind: kind.optional(),
+  state: z.union([state, z.literal('todas')]).optional(),
+  offset: z.int().min(0).max(NOTES_LIMIT).optional(),
+});
+export const notesPageSchema = z.strictObject({
+  notes: z.array(noteSchema).max(NOTES_PAGE_SIZE),
+  total: z.int().min(0).max(NOTES_LIMIT),
+  sources: z.array(sourceSchema).max(50),
+});
+
+export type NoteContent = z.infer<typeof content>;
+export type NoteCommand = z.infer<typeof noteCommandSchema>;
+export type ProjectNote = z.infer<typeof noteSchema>;
+export type NotesQuery = z.infer<typeof notesQuerySchema>;
+export type NotesPage = z.infer<typeof notesPageSchema>;
+export interface NotesApi {
+  list(input: NotesQuery): Promise<Result<NotesPage>>;
+  change(input: NoteCommand): Promise<Result<ProjectNote>>;
+}

@@ -30,7 +30,11 @@
     "verify": "npm run format:check && npm run lint && npm run typecheck && npm run arch:check && npm test && npm run skills:check && npm run secrets:check && npm run docs:check"
   },
   "dependencies": {
+    "@xterm/addon-fit": "0.11.0",
+    "@xterm/addon-search": "0.16.0",
+    "@xterm/xterm": "6.0.0",
     "drizzle-orm": "0.45.4",
+    "node-pty": "1.1.0",
     "pg": "8.23.1",
     "zod": "4.6.7"
   },

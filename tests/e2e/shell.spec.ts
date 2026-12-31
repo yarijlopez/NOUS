@@ -30,6 +30,7 @@ test.afterAll(() => cleanupAll([() => app?.close(), () => run?.dispose()]));
 const VIEWS = [
   'Centro de control',
   'Proyectos',
+  'Terminal',
   'Agentes',
   'Flujos de trabajo',
   'Skills',
@@ -37,7 +38,7 @@ const VIEWS = [
   'Configuración',
 ];
 
-test('[RF-STUDIO-001] muestra las siete vistas en el orden del prototipo y navega entre ellas', async () => {
+test('[RF-STUDIO-001] muestra las ocho vistas en el orden del prototipo y navega entre ellas', async () => {
   const nav = page.getByRole('navigation', { name: 'Navegación' }).getByRole('button');
   await expect(nav).toHaveText(VIEWS);
   for (const name of VIEWS) {
@@ -71,19 +72,27 @@ test('[RNF-SEC-001] el renderer no accede a Node y window.nous es mínimo y cong
     module: 'undefined',
     keys: [
       'agents',
+      'backup',
       'confirmations',
+      'consult',
       'contractVersion',
       'events',
+      'notes',
       'preferences',
       'projects',
       'runs',
       'simulation',
       'system',
+      'terminal',
     ],
     members: {
+      backup: ['create'],
       agents: ['list'],
       confirmations: ['request'],
+      consult: ['cancel', 'confirm', 'history', 'preview', 'status', 'submit'],
+      terminal: ['catalog', 'close', 'open', 'subscribe', 'write'],
       events: ['subscribe'],
+      notes: ['change', 'list'],
       preferences: ['get', 'set'],
       projects: ['git', 'list', 'pickAndRegister', 'rename', 'select', 'unregister'],
       runs: ['cancel', 'close', 'decide', 'get', 'list'],
@@ -281,7 +290,7 @@ test('[RNF-PORT-001] la suite se ejecuta en Windows 11 (equipo de referencia)', 
   expect(build).toBeGreaterThanOrEqual(22000);
 });
 
-test('[RNF-ACC-001] [A11Y-10] [A11Y-11] objetivos de al menos 24 × 24 px y tamaños mínimos de texto en las siete vistas y los dos temas', async () => {
+test('[RNF-ACC-001] [A11Y-10] [A11Y-11] objetivos de al menos 24 × 24 px y tamaños mínimos de texto en las ocho vistas y los dos temas', async () => {
   const problems: string[] = [];
   for (const theme of ['claro', 'oscuro'] as const) {
     await setTheme(theme === 'claro' ? 'light' : 'dark');
@@ -331,7 +340,7 @@ test('[RNF-ACC-001] [A11Y-10] [A11Y-11] objetivos de al menos 24 × 24 px y tama
   expect([...new Set(problems)]).toEqual([]);
 });
 
-test('[RF-UX-001] [RF-UX-002] capturas de las siete vistas en los dos temas para la validación visual', async () => {
+test('[RF-UX-001] [RF-UX-002] capturas de las ocho vistas en los dos temas para la validación visual', async () => {
   const dir = join(resolve(__dirname, '../..'), 'out', 'capturas');
   mkdirSync(dir, { recursive: true });
   await page.setViewportSize({ width: 1440, height: 900 });

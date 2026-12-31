@@ -44,6 +44,11 @@ export const BUILTIN_RULES: readonly SecretRule[] = [
     pattern: /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
     group: 0,
   },
+  {
+    id: 'cabecera_auth',
+    pattern: /\bauthorization["']?\s*[:=]\s*["']?((?:basic|bearer|token)\s+[^\s,"';}]+)/gi,
+    group: 1,
+  },
   { id: 'bearer', pattern: /\b[Bb]earer\s+([A-Za-z0-9._~+/-]{16,}=*)/g, group: 1 },
   {
     id: 'cadena_conexion',
@@ -53,7 +58,7 @@ export const BUILTIN_RULES: readonly SecretRule[] = [
   {
     id: 'clave_valor',
     pattern: new RegExp(
-      String.raw`(["']?)\b(?:${KEYWORDS})\b\1\s*[:=]\s*("[^"\r\n]{1,512}"|'[^'\r\n]{1,512}'|[^\s,;&"'}\]]{1,512})`,
+      String.raw`(["']?)\b(?:${KEYWORDS})\b\1\s*[:=]\s*("[^"\r\n]+"|'[^'\r\n]+'|[^\s,;&"'}\]]+)`,
       'gi',
     ),
     group: 2,
@@ -139,6 +144,23 @@ export class SecretDetector {
         if (part === undefined || part.length === 0) continue;
         const offset = rule.group === 0 ? 0 : whole.lastIndexOf(part);
         const start = (m.index ?? 0) + offset;
+
+        // La CLI y la vista previa filtran por separado. Un marcador ya emitido no es
+        // una segunda credencial. Si lleva datos pegados, redactamos también el sufijo.
+        if (rule.id === 'clave_valor' || rule.id === 'cadena_conexion') {
+          const end = start + part.length;
+          const markerEnd = text[end] === ']' ? end + 1 : end;
+          const marker = text.slice(start, markerEnd);
+          if (
+            marker === '[REDACTADO:valor_conocido]' ||
+            BUILTIN_RULES.some((r) => marker === '[REDACTADO:' + r.id + ']')
+          ) {
+            let tail = markerEnd;
+            while (tail < text.length && !/[\s,;&"'}\]@]/.test(text.charAt(tail))) tail++;
+            if (tail > markerEnd) spans.push({ rule: rule.id, start, end: tail });
+            continue;
+          }
+        }
         spans.push({ rule: rule.id, start, end: start + part.length });
       }
     }

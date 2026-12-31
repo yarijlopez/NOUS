@@ -1,0 +1,80 @@
+import { z } from 'zod';
+import { AdvisorProviderSchema, type AdvisorProvider, type AdvisorStatus } from '../advisor/v1';
+interface IssuedToken {
+  token: string;
+  expiresAt: number;
+}
+import type { Result } from '../../kernel/result';
+export type { AdvisorProvider, AdvisorStatus };
+
+const mode = z.enum(['manual', 'automatico', 'comparar', 'fusion', 'revision_cruzada', 'consejo']);
+export const draftSchema = z.strictObject({
+  projectId: z.uuid(),
+  provider: AdvisorProviderSchema,
+  mode,
+  budgetTokens: z.int().min(256).max(256000),
+  question: z.string().trim().min(1).max(4000),
+  selection: z.string().max(20000),
+});
+export type Draft = z.infer<typeof draftSchema>;
+export const previewSchema = draftSchema.extend({
+  providers: z.array(AdvisorProviderSchema).min(1).max(2),
+  sharing: z.boolean(),
+  calls: z.int().min(1).max(7),
+  estimatedInput: z.int().nonnegative(),
+  redacted: z.boolean(),
+});
+export type Preview = z.infer<typeof previewSchema>;
+const usage = z.strictObject({
+  measurement: z.enum(['medido', 'no_disponible']),
+  inputTokens: z.int().nonnegative().nullable(),
+  outputTokens: z.int().nonnegative().nullable(),
+});
+const summary = z.strictObject({
+  ok: z.boolean(),
+  message: z.string().max(800),
+  estimatedTokens: z.int().nonnegative(),
+  usage,
+});
+export const replySchema = summary.extend({
+  steps: z
+    .array(
+      z.strictObject({
+        provider: AdvisorProviderSchema,
+        phase: z.enum(['independiente', 'intercambio', 'revision', 'sintesis']),
+        text: z.string().max(80000),
+      }),
+    )
+    .max(12),
+});
+export const historySchema = z
+  .array(
+    summary.extend({
+      id: z.uuid(),
+      at: z.iso.datetime(),
+      mode,
+      turns: z
+        .array(
+          z.strictObject({
+            provider: AdvisorProviderSchema,
+            phase: z.enum(['independiente', 'intercambio', 'revision', 'sintesis']),
+            status: z.enum(['pendiente', 'confirmado', 'incierto']),
+            inputChars: z.int().nonnegative(),
+            usage,
+          }),
+        )
+        .max(7),
+      providers: z.array(AdvisorProviderSchema).max(2),
+    }),
+  )
+  .max(50);
+export type Reply = z.infer<typeof replySchema>;
+export type ConsultationHistory = z.infer<typeof historySchema>;
+export interface ConsultationApi {
+  status(projectId: string, provider: AdvisorProvider): Promise<Result<AdvisorStatus>>;
+  preview(draft: Draft): Promise<Result<Preview>>;
+  confirm(preview: Preview): Promise<Result<IssuedToken>>;
+  submit(preview: Preview, token: string): Promise<Result<Reply>>;
+  cancel(projectId: string): Promise<Result<boolean>>;
+  history(projectId: string): Promise<Result<ConsultationHistory>>;
+}

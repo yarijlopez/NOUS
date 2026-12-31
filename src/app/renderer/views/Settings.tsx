@@ -1,8 +1,9 @@
 // Configuración (RF-STUDIO-008): apariencia y movimiento persistentes, ritmo de la demostración, políticas en solo
 // lectura (sin opción para desactivar la aprobación obligatoria), almacenamiento y diagnóstico reales.
+import { useState } from 'react';
 import type { Preferences, SystemStatus } from '../../../shared/contracts/ipc/channels';
 import { Icon } from '../components/Icon';
-import { Panel, Pill, Unavailable, ViewHeader } from '../components/ui';
+import { Panel, Pill, ViewHeader } from '../components/ui';
 import { t } from '../i18n/es';
 import { actions, useStore } from '../state/store';
 
@@ -184,17 +185,57 @@ export default function Settings() {
           )}
         </Panel>
 
-        {(
-          [
-            [t('config.presupuestos'), 'M1'],
-            [t('config.copias'), 'M1'],
-          ] as const
-        ).map(([title, delivery]) => (
-          <Panel key={title} title={title} actions={<Unavailable delivery={delivery} />}>
-            <p className="text-md text-muted">{t('config.sinOpciones')}</p>
-          </Panel>
-        ))}
+        <Panel title={t('config.presupuestos')}>
+          <p className="text-md text-muted">
+            Cada consulta de terminal permite ajustar su presupuesto. Se estiman los tokens antes de cada
+            turno. Una llamada en curso puede superar el límite.
+          </p>
+        </Panel>
+        <ManualBackup />
       </div>
     </>
+  );
+}
+
+function ManualBackup() {
+  const [busy, working] = useState(false);
+  const [result, message] = useState('');
+  async function create() {
+    working(true);
+    message('');
+    try {
+      const r = await window.nous.backup.create();
+      message(
+        !r.ok
+          ? r.error.message
+          : r.value
+            ? 'Copia cifrada guardada · ' + r.value.fileName + ' · ' + r.value.bytes + ' bytes'
+            : 'Operación cancelada.',
+      );
+    } catch {
+      message('No se pudo completar la copia.');
+    } finally {
+      working(false);
+    }
+  }
+  return (
+    <Panel title={t('config.copias')}>
+      <p className="text-md text-muted">
+        Copia local cifrada de la base de NOUS. Requiere la misma cuenta de Windows y el perfil de NOUS. La
+        restauración aún no se ha verificado.
+      </p>
+      <button
+        disabled={busy}
+        className="mt-3 rounded-control border border-line px-3 py-2 text-md text-accent-ink"
+        onClick={() => void create()}
+      >
+        {busy ? 'Preparando copia…' : 'Crear copia local'}
+      </button>
+      {result && (
+        <p role="status" className="mt-3 text-sm break-all">
+          {result}
+        </p>
+      )}
+    </Panel>
   );
 }

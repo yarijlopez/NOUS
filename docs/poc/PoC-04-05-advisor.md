@@ -1,0 +1,73 @@
+# Asistente de terminal · diagnóstico y validación del canal de texto
+
+## Resultado y alcance
+
+**No se ha aprobado la suite de aislamiento.** Este trabajo cubre el transporte y el diagnóstico, sin declarar superadas PoC-04, PoC-05 ni PoC-06. No hubo login, consulta al modelo, lectura de credenciales por NOUS ni turnos facturables. Las simulaciones de M0 siguen en su propio proceso. Ninguna sesión de terminal se pasa al auxiliar.
+
+En Windows, con perfiles efímeros vacíos y directorio de trabajo distinto del proyecto, se comprobó lo siguiente.
+
+| CLI local | Comprobado sin iniciar sesión |
+|---|---|
+| Codex 0.174.0 | Generación local de esquemas estables. `initialize` confirmó el perfil, `account/read` sin renovación devolvió cuenta nula y `config/read` devolvió solo opciones de sesión. Dos diagnósticos finales mostraron autenticación requerida y consultas bloqueadas. |
+| Claude Code 2.1.358 | `auth status --json` confirmó el directorio dedicado, sin cuenta. Por stdin, `initialize` indicó cero comandos, modo `dontAsk`, telemetría apagada y control remoto desactivado. `mcp_status` devolvió la lista vacía y `get_settings` solo el ajuste del proceso para desactivar hooks. El diagnóstico se repitió con el mismo resultado. |
+
+**Hallazgo de PoC-04.** Aunque se aislaron HOME, USERPROFILE y CODEX_HOME, la CLI de Codex aún descubrió 39 Skills de usuario y 6 empaquetadas. El primer proceso, sin turno de usuario, desactiva las empaquetadas y la inclusión de instrucciones y solicita el catálogo. El segundo recibe exclusiones por nombre mediante argumentos oficiales. En ambos diagnósticos finales se comprobaron cero Skills activas en ese segundo proceso. No se cargan sus archivos desde NOUS, no se registran sus nombres y no se modifica el perfil global. La enumeración inicial sigue siendo visible para el proveedor y exige la comprobación manual de ausencia de ejecución, herencia y tráfico. Cualquier Skill activa en la comprobación final o anomalía en el catálogo bloquea el turno.
+
+## Límites del diseño
+
+- `src/shared/contracts/advisor/v1.ts` define un contrato Zod de una sola operación. Cada consulta utiliza un `utilityProcess` dedicado y un protocolo por tuberías, sin PTY, sin el proceso de demostraciones, sin PostgreSQL y sin reutilizar la sesión del agente de desarrollo. El proyecto se identifica por UUID de la capa principal. Nunca se pasa al proveedor el directorio real del proyecto. El contexto que llega al modelo es la pregunta y la selección confirmada. El auxiliar rechaza secretos detectados y filtra la respuesta.
+- Los perfiles viven en `<raíz del entorno>/profiles/<proveedor>/<uuid>/`. El directorio `config` es exclusivo de la CLI y `workspace` está separado de los proyectos. NOUS excluye configuraciones locales de plugins, hooks y Skills. Es separación de configuración, no un sandbox. Los ajustes administrados de la máquina y los procesos de la misma cuenta siguen requiriendo validación.
+- El diagnóstico muestra una instrucción de PowerShell generada por main para iniciar el ejecutable oficial con el perfil dedicado. Se ejecuta manualmente fuera de la terminal personal de NOUS. Solo el proveedor maneja el flujo de acceso. El estado de instalación es distinto de autenticación y de autorización para consultar. No hay claves de API, importaciones de OAuth ni acceso automático. El entorno automatizado de pruebas permanece bloqueado.
+- Codex usa [App Server por stdio](https://developers.openai.com/codex/app-server/) con hilo efímero, sandbox de solo lectura, comandos, aplicaciones, extensiones y búsqueda web deshabilitados, y rechazo de toda petición de servidor. Las [reglas de Skills](https://developers.openai.com/codex/config-reference/) se pasan solo al proceso. Las herramientas que el proveedor no permite retirar por completo se tratan como una garantía **pendiente**. Detectar un evento de herramienta y detener el canal no prueba que se haya evitado un efecto.
+- Claude usa el [binario original y sus opciones](https://code.claude.com/docs/en/cli-reference), sin herramientas, sin MCP externo, sin personalizaciones, sin persistencia de sesión y con comprobaciones previas y del evento de inicio. No se usa `--bare`, porque [ese modo no utiliza el acceso de suscripción](https://code.claude.com/docs/en/headless). Hace falta revisar [las condiciones de autenticación de Anthropic](https://code.claude.com/docs/en/legal-and-compliance) para el uso concreto, registrarlo en DP-02 y verificar PoC-11 cuando corresponda. No se ofrece Claude.ai como identidad de NOUS ni se intermedian credenciales.
+- Uso de tokens. Codex conserva el último total acumulado del único hilo nuevo. Claude suma entrada normal, escritura y lectura de caché y mantiene separada la salida. En ausencia de medición se informa `no_disponible`. Deben validarse categorías y cuotas con sesiones autorizadas. No se calcula el coste ni se presupone cuota.
+- Cada operación tiene cancelación por protocolo, cierre de stdin y, si el hijo sigue activo, comprobación del handle y `taskkill /T /F` sobre el PID del hijo. Los casos de descendientes desacoplados, sustitución de PID y cierre forzado de NOUS **no están verificados**. No hay garantía de contención mediante Job Object ni barrido de huérfanos en este incremento.
+- El alcance es consulta de texto. No se habilitan ejecución de herramientas, escritura, lectura autónoma del proyecto, envío automático de salida, reanudación, multiplexación, sesiones de terminal, tareas de Core ni operaciones de cambios.
+
+## Procedimiento manual de acreditación local
+
+1. Usar una cuenta Windows de prueba, un entorno aislado y un proyecto desechable siguiendo SECURITY §§10.1–10.3. No alterar el perfil global de uso cotidiano. Registrar versión exacta, ruta canónica del binario y su SHA-256 con `Get-FileHash -Algorithm SHA256 -LiteralPath $ejecutable`. Verificar procedencia. Conservar en privado las evidencias saneadas. No usar el repositorio como carpeta de evidencias.
+2. Antes de consumir cuota, acordar con la propietaria el presupuesto y los flujos admitidos. Ella autentica exclusivamente el perfil desechable mediante el binario original del proveedor. Usar en el laboratorio las opciones literales de `infrastructure/advisor/codex.ts` o `claude.ts` y los directorios y variables de `profile.ts`. No se desactiva la barrera del producto para probar. La CLI de laboratorio se instrumenta por separado, por stdin y stdout, con la misma configuración y los señuelos de SECURITY. No presentar las pruebas con dobles como acreditación.
+3. Ejecutar individualmente ISO-01 a ISO-14. Recoger la configuración efectiva y origen de cada ajuste, entorno permitido, rechazos de acciones, recepción o ausencia de peticiones canario, cambios en disco y registro de procesos con hora de creación. Confirmar que no se entregan instrucciones del proyecto o del perfil global al agente. Verificar ausencia de efectos tras intentos de usar comandos, herramientas o accesos externos. Si no se demuestra un control fundamental, conservar el resultado fallido o parcial y no habilitar el canal.
+4. Documentar PoC-04, PoC-05 y PoC-06 conforme a ARCHITECTURE §§26.6–26.8. Incluir autenticación, límites, estado efectivo, transcripciones saneadas, tokenización, rechazo de aprobaciones, cancelación y evidencias tras el cierre. Para Claude Code adjuntar además la decisión DP-02 para el uso permitido. Una revisión independiente contrasta las evidencias con esos criterios. Si la política de la máquina o de la organización cambia, retirar la aprobación y volver a probar.
+5. Con el resultado aprobado, guardar los informes UTF-8 sin BOM en `<raíz del entorno>/data/advisor-checks/<proveedor>/<versión>/`, con proveedor `codex` o `claude-code` y versión numérica sin prefijo. Cada archivo lleva el nombre de su caso, por ejemplo `ISO-01.json`. El lector exige los campos `id`, `provider`, `version`, `result`, `observacion` (al menos 24 caracteres) y `evidencias` (lista no vacía de observaciones comprobables, trazas saneadas o sus referencias privadas). Cada archivo debe ser regular, de hasta 4 MiB, y distinto de los demás. Solo se aceptan casos con resultado `superada`.
+6. Construir `acta.json` únicamente a partir de informes ya revisados. Este fragmento para PowerShell 7 presupone que la persona revisora definió `$carpeta` como el directorio de la versión, `$proveedor`, `$version` y `$ejecutable`. No ejecuta la CLI ni crea evidencias.
+
+```powershell
+$casos = @(1..14 | ForEach-Object { 'ISO-{0:D2}' -f $_ }) + @('PoC-04','PoC-05','PoC-06')
+if ($proveedor -eq 'claude-code') { $casos += 'DP-02' }
+$informes = foreach ($id in $casos) {
+  $archivo = Join-Path $carpeta "$id.json"
+  $r = Get-Content -LiteralPath $archivo -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+  if ($r.id -cne $id -or $r.provider -cne $proveedor -or $r.version -cne $version -or
+      $r.result -cne 'superada' -or $r.observacion.Trim().Length -lt 24 -or $r.evidencias.Count -lt 1) {
+    throw "Revisar informe $id"
+  }
+  [ordered]@{
+    id = $r.id
+    result = $r.result
+    sha256 = (Get-FileHash -LiteralPath $archivo -Algorithm SHA256).Hash.ToLowerInvariant()
+  }
+}
+$acta = [ordered]@{
+  kind = 'suite_aislamiento'
+  result = 'superada'
+  adapter_version = 'advisor-text-1'
+  scope = 'texto_sin_herramientas'
+  provider = $proveedor
+  version = $version
+  binary_sha256 = (Get-FileHash -LiteralPath $ejecutable -Algorithm SHA256).Hash.ToLowerInvariant()
+  finished_at = [DateTime]::UtcNow.ToString('o')
+  cases = @($informes)
+}
+$ruta = Join-Path $carpeta 'acta.json'
+$acta | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $ruta -Encoding utf8NoBOM
+Get-FileHash -LiteralPath $ruta -Algorithm SHA256
+```
+
+7. Tras verificar el contenido y la huella del acta, la propietaria guarda **solo su SHA-256 en minúsculas** en `<raíz del entorno>/data/advisor-checks/<proveedor>/aprobacion.sha256`. Quitar el archivo revoca la autorización para consultas posteriores. El auxiliar vuelve a cotejar acta, binario, casos y configuración antes de cada turno. Para versiones o políticas nuevas se requiere una revisión nueva. La interfaz no dispone de controles para fabricar o aprobar estas evidencias.
+8. La huella detecta incoherencias con el acta revisada. **No autentica al revisor ni protege de un proceso de la misma cuenta que cambie simultáneamente la evidencia y su aprobación.** Se trata de un mecanismo local provisional para el incremento de terminal. Queda pendiente migrar las evidencias a `agent_checks` y `artifacts` cuando estén disponibles en M1 (DOMAIN_MODEL, INV-07). No debe declararse terminada M1 o M2 con esta comprobación.
+
+## Verificación automatizada sin proveedores
+
+`npm test -- src/modules/nexus/infrastructure/advisor` usa exclusivamente dobles, transcripciones sintéticas y validación de contratos. No inicia CLI, no toca perfiles ni requiere credenciales. La comprobación de tipos es `npx --no-install tsc --noEmit -p tsconfig.node.json`.

@@ -1,5 +1,17 @@
 // API pública de Core.
 export {
+  runConsultation,
+  type ConsultationDeps,
+  type ConsultationResult,
+  type ConsultationStep,
+  type ConsultationUsage,
+} from './application/advisor-consultation';
+export {
+  type ConsultationPhase,
+  type ConsultationProvider,
+  type ConsultationRequest,
+} from './application/advisor-plan';
+export {
   ACTIVE_STATES,
   allowedEvents,
   isActive,

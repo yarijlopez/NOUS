@@ -1,10 +1,25 @@
 // Nombres de los canales IPC v1 y forma de `window.nous`. Sin Zod: el preload lo importa y debe
 // quedar autocontenido en el sandbox (ARCHITECTURE §12.2). Los esquemas que valida main están en schemas.ts.
+import type { NotesApi } from './notes';
+import type { ConsultationApi } from './consultations';
+import type { TerminalApi } from './terminal';
 import type { Result } from '../../kernel/result';
 
 export const IPC_CONTRACT_VERSION = 1;
 
 export const IpcChannel = {
+  terminalCatalog: 'terminal.catalog',
+  terminalOpen: 'terminal.open',
+  terminalClose: 'terminal.close',
+  notesList: 'notes.list',
+  notesChange: 'notes.change',
+  consultStatus: 'consult.status',
+  consultHistory: 'consult.history',
+  consultPreview: 'consult.preview',
+  consultConfirm: 'consult.confirm',
+  consultSubmit: 'consult.submit',
+  consultCancel: 'consult.cancel',
+  backupCreate: 'backup.create',
   systemGetInfo: 'system.getInfo',
   systemGetStatus: 'system.getStatus',
   projectsList: 'projects.list',
@@ -103,6 +118,7 @@ export type GitInfoView =
 export const VIEW_IDS = [
   'control',
   'proyectos',
+  'terminal',
   'agentes',
   'flujos',
   'skills',
@@ -241,6 +257,14 @@ export interface EventBatch {
 
 /** API expuesta al renderer por el preload: una función por operación del contrato. */
 export interface NousApi {
+  readonly backup: {
+    create: () => Promise<
+      Result<{ fileName: string; bytes: number; sha256: string; createdAt: string; verified: false } | null>
+    >;
+  };
+  readonly notes: NotesApi;
+  readonly consult: ConsultationApi;
+  readonly terminal: TerminalApi;
   readonly contractVersion: number;
   readonly system: {
     readonly getInfo: () => Promise<Result<SystemInfo>>;
