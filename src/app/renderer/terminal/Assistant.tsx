@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ProviderLogin } from '../components/ProviderLogin';
 import type {
   AdvisorProvider,
   AdvisorStatus,
@@ -393,13 +394,21 @@ export function Assistant({
                       {agentName(s.provider)} {s.version}
                     </b>
                     <p>{s.detail}</p>
-                    {s.loginCommand && (
-                      <details>
-                        <summary>Iniciar sesión en el perfil de NOUS</summary>
-                        <p>Ejecuta en PowerShell esta instrucción del perfil aislado.</p>
-                        <pre>{s.loginCommand}</pre>
-                      </details>
-                    )}
+                    <ProviderLogin
+                      projectId={projectId}
+                      profile={s}
+                      disabled={!!busy}
+                      onBusy={(active) => {
+                        work(active ? t('perfiles.espera') : '');
+                        sending(active);
+                      }}
+                      onError={report}
+                      onResult={(state) =>
+                        setStatuses((existing) =>
+                          existing.map((p) => (p.provider === state.provider ? state : p)),
+                        )
+                      }
+                    />
                   </div>
                 ))}
                 {tip && !enabled && (
@@ -429,7 +438,7 @@ export function Assistant({
                   </button>
                 ) : (
                   <div className="consult-actions">
-                    <button className="enlace" disabled={busy === 'Esperando confirmación…'} onClick={reset}>
+                    <button className="enlace" disabled={!!busy} onClick={reset}>
                       Editar
                     </button>
                     <button

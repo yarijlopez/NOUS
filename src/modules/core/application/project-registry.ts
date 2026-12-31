@@ -109,7 +109,9 @@ export class ProjectRegistry {
         objectKind: 'proyecto',
         objectRef: record.id,
       });
-    record = (await this.#refreshGit(record)) ?? record;
+    // El alta ya está confirmada. Si la carpeta dejó de estar disponible, conserva el último dato válido.
+    const refresh = await this.#refreshGit(record, correlationId);
+    if (refresh.ok) record = refresh.value.project;
     return ok({ project: toProjectView(record), outcome });
   }
 
@@ -232,22 +234,32 @@ export class ProjectRegistry {
     const p = await this.#d.repo.get(id);
     if (!p || p.status !== 'registrado')
       return fail('E-VALIDATION', 'El proyecto no está registrado.', correlationId);
+    const refresh = await this.#refreshGit(p, correlationId);
+    return refresh.ok ? ok(refresh.value.info) : refresh;
+  }
+
+  async #registeredDirectory(p: ProjectRecord, correlationId: string): Promise<Result<string>> {
     const canon = await this.#d.canonicalDirectory(p.canonicalPath);
     if (!canon.ok)
       return fail('E-DISK', 'La carpeta del proyecto ya no está disponible.', correlationId, [canon.problem]);
-    const info = await this.#d.detectGit(canon.value.canonical);
-    await this.#d.repo.recordGitDetection(
-      id,
-      info.kind === 'repositorio' ? info.root : null,
-      new Date(this.#d.clock.now()),
-    );
-    return ok(info);
+    if (canon.value.key !== p.pathKey)
+      return fail('E-DISK', 'La ruta apunta a otra carpeta. Revisa el proyecto registrado.', correlationId);
+    return ok(canon.value.canonical);
   }
 
-  async #refreshGit(p: ProjectRecord): Promise<ProjectRecord | null> {
-    const info = await this.#d.detectGit(p.canonicalPath);
+  async #refreshGit(
+    p: ProjectRecord,
+    correlationId: string,
+  ): Promise<Result<{ project: ProjectRecord; info: GitInfo }>> {
+    // Una junction puede cambiar tras el registro o mientras Git obtiene el estado.
+    const before = await this.#registeredDirectory(p, correlationId);
+    if (!before.ok) return before;
+    const info = await this.#d.detectGit(before.value);
+    const after = await this.#registeredDirectory(p, correlationId);
+    if (!after.ok) return after;
     const at = new Date(this.#d.clock.now());
-    await this.#d.repo.recordGitDetection(p.id, info.kind === 'repositorio' ? info.root : null, at);
-    return { ...p, gitRoot: info.kind === 'repositorio' ? info.root : null, gitCheckedAt: at };
+    const gitRoot = info.kind === 'repositorio' ? info.root : null;
+    await this.#d.repo.recordGitDetection(p.id, gitRoot, at);
+    return ok({ info, project: { ...p, gitRoot, gitCheckedAt: at } });
   }
 }

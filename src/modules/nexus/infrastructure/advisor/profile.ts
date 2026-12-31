@@ -1,5 +1,5 @@
 import { lstat, mkdir, realpath } from 'node:fs/promises';
-import { join, resolve, relative } from 'node:path';
+import { join, resolve } from 'node:path';
 import type { AdvisorProvider, AdvisorFrame } from '../../../../shared/contracts/advisor/v1';
 import { buildChildEnv, isWithin, pathKey, PathGuard } from '../../../sentinel/public';
 import { requirePolicy, type ProcessSpec } from './transport';
@@ -119,50 +119,4 @@ export async function makeProfile(frame: Start): Promise<Profile> {
     },
   });
   return { root, provider, exe: frame.exe, config, cwd, env };
-}
-
-// Texto copiable en PowerShell. Solo main lo construye, con los valores validados por main.
-// El perfil solo afecta al proceso hijo y NOUS no recibe ni analiza la respuesta al login.
-export function loginInstruction(root: string, exe: string, provider: AdvisorProvider, projectId: string) {
-  const { home, config, cwd } = paths(root, provider, projectId);
-  const quote = (s: string) => "'" + s.replaceAll("'", "''") + "'";
-  const psPath = (value: string) => {
-    for (const key of ['LOCALAPPDATA', 'APPDATA', 'USERPROFILE']) {
-      const prefix = process.env[key];
-      if (prefix && !PathGuard.checkSyntax(value) && isWithin(prefix, value))
-        return '(Join-Path $env:' + key + ' ' + quote(relative(prefix, value)) + ')';
-    }
-    return quote(value);
-  };
-  const configName = provider === 'codex' ? 'CODEX_HOME' : 'CLAUDE_CONFIG_DIR';
-  const args =
-    provider === 'codex'
-      ? 'login -c cli_auth_credentials_store=file -c skills.bundled.enabled=false -c analytics.enabled=false'
-      : '--safe-mode --restricted --strict-mcp-config auth login --claudeai';
-  const env: Record<string, string> = {
-    USERPROFILE: home,
-    HOME: home,
-    APPDATA: join(home, 'roaming'),
-    LOCALAPPDATA: join(home, 'local'),
-    [configName]: config,
-    ...(provider === 'claude-code'
-      ? {
-          CLAUDE_CODE_SAFE_MODE: '1',
-          DISABLE_AUTOUPDATER: '1',
-          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-        }
-      : {}),
-  };
-  return [
-    '& { $p = [System.Diagnostics.ProcessStartInfo]::new()',
-    '$p.UseShellExecute = $false',
-    '$p.FileName = ' + psPath(exe),
-    '$p.WorkingDirectory = ' + psPath(cwd),
-    '$p.Arguments = ' + quote(args),
-    '$p.EnvironmentVariables.Clear()',
-    "foreach ($n in 'SystemRoot','windir','ComSpec','TEMP','TMP','OS','PROCESSOR_ARCHITECTURE') { $p.EnvironmentVariables[$n] = [Environment]::GetEnvironmentVariable($n) }",
-    '$p.EnvironmentVariables["PATH"] = "$env:SystemRoot\\System32;$env:SystemRoot"',
-    ...Object.entries(env).map(([k, v]) => '$p.EnvironmentVariables[' + quote(k) + '] = ' + psPath(v)),
-    '[System.Diagnostics.Process]::Start($p).WaitForExit() }',
-  ].join('; ');
 }

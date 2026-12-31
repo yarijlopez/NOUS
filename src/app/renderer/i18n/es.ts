@@ -234,6 +234,28 @@ export const es = {
   // Agentes (RF-STUDIO-004)
   'agentes.descripcion': 'Estado, versión, autenticación, cuota y garantías de cada agente.',
   'agentes.reales': 'Agentes reales',
+  'perfiles.titulo': 'Perfiles de IA del proyecto',
+  'perfiles.intro':
+    'Cada proyecto tiene sus propias sesiones. Comprobar la conexión no consume tokens ni envía archivos.',
+  'perfiles.comprobar': 'Comprobar conexión',
+  'perfiles.espera': 'Comprobando…',
+  'perfiles.fallo': 'No se pudo comprobar el acceso. Vuelve a comprobar la conexión.',
+  'perfiles.iniciar': 'Abrir acceso de {nombre}',
+  'perfiles.pendiente':
+    'Confirma en NOUS y continúa en el navegador. Solo el proveedor recibe tus credenciales.',
+  'perfiles.cancelar': 'Cancelar acceso',
+  'perfiles.cancelando': 'Cancelando…',
+  'perfiles.inicial': 'Sin comprobar',
+  'perfiles.acceso': 'Falta iniciar sesión',
+  'perfiles.conectado': 'Sesión verificada',
+  'perfiles.disponible': 'Consultas habilitadas',
+  'perfiles.bloqueado': 'Consultas bloqueadas',
+  'perfiles.sesion': 'Sesión',
+  'perfiles.aislamiento': 'Aislamiento',
+  'perfiles.porVerificar': 'Pendiente',
+  'perfiles.verificado': 'Verificado',
+  'perfiles.ayuda':
+    'El acceso y la verificación de aislamiento son independientes. Para enviar una consulta hacen falta ambos.',
   'agentes.ninguno.titulo': 'Ningún agente habilitado',
   'agentes.ninguno.texto':
     'Codex y Claude Code se habilitan solo tras superar sus pruebas de aislamiento y viabilidad.',

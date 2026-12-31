@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   AdvisorAskSchema,
   AdvisorFrameSchema,
@@ -8,7 +8,8 @@ import {
 import { claudeArgs, claudeAuthenticated, checkClaude, askClaude } from './claude';
 import { codexArgs, CodexProtocol, isolateSkills } from './codex';
 import { cases, report, revision, validRecord } from './evidence';
-import { loginInstruction, paths, type Profile } from './profile';
+import { paths, type Profile } from './profile';
+import { loginArguments } from './login';
 import { runAdvisor, sensitivePrompt, type AdvisorServices } from './runtime';
 import { SecretDetector } from '../../../sentinel/public';
 import { decodeFrames, Failure, type Pipe } from './transport';
@@ -141,6 +142,88 @@ const final = {
   usage: { input_tokens: 10, cache_read_input_tokens: 4, cache_creation_input_tokens: 1, output_tokens: 7 },
 };
 describe('[RF-NEXUS-002] consulta de texto aislada', () => {
+  it.each(['codex', 'claude-code'] as const)(
+    '[RF-NEXUS-004] %s revalida la sesión sin emitir consultas ni aprobar aislamiento',
+    async (provider) => {
+      const target = { projectId, provider };
+      const login = { ...req, type: 'login' as const, data: target };
+      expect(AdvisorFrameSchema.safeParse({ ...login, data: { ...target, prompt: 'x' } }).success).toBe(
+        false,
+      );
+      const p = { ...profile, provider };
+      let connected = false;
+      const launch = vi.fn(async () => {
+        connected = true;
+      });
+      const pipes: Transcript[] = [];
+      const services: AdvisorServices = {
+        login: launch,
+        profile: async () => p,
+        evidence: async () => false,
+        capture: async (_, args) =>
+          args[0] === '--version'
+            ? provider === 'codex'
+              ? 'codex-cli 0.174.0'
+              : '2.1.358 (Claude Code)'
+            : JSON.stringify({
+                loggedIn: connected,
+                apiProvider: 'firstParty',
+                configDirectory: p.config,
+                authMethod: connected ? 'claude.ai' : 'none',
+                analyticsDisabled: true,
+                email: 'canario-local',
+              }),
+        withCli: async (_, _args, _signal, work) => {
+          const pipe =
+            provider === 'codex'
+              ? new Transcript([
+                  { id: 1, result: { codexHome: p.config } },
+                  { id: 2, result: protocolConfig() },
+                  {
+                    id: 3,
+                    result: { account: connected ? { type: 'chatgpt', email: 'canario-local' } : null },
+                  },
+                  { id: 4, result: { data: [{ cwd: p.cwd, skills: [], errors: [] }] } },
+                ])
+              : new Transcript([...preflight]);
+          pipes.push(pipe);
+          return work(
+            pipe,
+            decodeFrames(
+              (async function* () {
+                yield Buffer.from('');
+              })(),
+            ),
+          );
+        },
+      };
+      const ctrl = new AbortController();
+      const result = await runAdvisor(login, ctrl.signal, services);
+      expect(launch).toHaveBeenCalledExactlyOnceWith(p, ctrl.signal);
+      expect(result).toMatchObject({
+        type: 'login',
+        data: { provider, authentication: 'correcta', isolation: 'pendiente', available: false },
+      });
+      expect(JSON.stringify(result)).not.toContain('canario-local');
+      await runAdvisor(login, ctrl.signal, services);
+      expect(launch).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(pipes.map((pipe) => pipe.sent))).not.toMatch(
+        /thread\/start|turn\/start|"type":"user"/,
+      );
+      connected = false;
+      launch.mockImplementation(async () => {});
+      expect((await runAdvisor(login, ctrl.signal, services)).data).toMatchObject({
+        authentication: 'requerida',
+        available: false,
+      });
+      ctrl.abort();
+      expect((await runAdvisor(login, ctrl.signal, services)).data).toMatchObject({
+        authentication: 'desconocida',
+        available: false,
+      });
+      expect(launch).toHaveBeenCalledTimes(2);
+    },
+  );
   it('[RF-SENTINEL-022] la vista previa ya filtrada pasa sin ampliar los datos compartidos', () => {
     const detector = new SecretDetector();
     const canary = ['api_key', 'marcador_de_prueba'].join('=');
@@ -166,6 +249,9 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     );
     let index = 0;
     const services: AdvisorServices = {
+      login: async () => {
+        throw Error('Acceso inesperado');
+      },
       profile: async () => profile,
       capture: async () => 'codex-cli 0.174.0',
       evidence: async () => true,
@@ -208,11 +294,10 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     ).toBe(false);
   });
   it('[RF-NEXUS-004] el acceso oficial solo afecta al proceso de login de ese perfil', () => {
-    const command = loginInstruction("C:\\datos'privados", profile.exe, 'codex', projectId);
-    expect(command).toContain('EnvironmentVariables.Clear()');
-    expect(command).toContain("datos''privados");
-    expect(command).toContain('CODEX_HOME');
-    expect(command).not.toContain('$env:USERPROFILE =');
+    expect(loginArguments('codex')).toContain('cli_auth_credentials_store="file"');
+    expect(loginArguments('claude-code').slice(-2)).toEqual(['auth', 'login']);
+    for (const args of [loginArguments('codex'), loginArguments('claude-code')])
+      expect(args.join(' ')).not.toMatch(/api-key|access-token|--console|--email|--sso/);
     expect(paths(profile.root, 'codex', projectId).home).not.toBe(
       paths(profile.root, 'claude-code', projectId).home,
     );
@@ -222,6 +307,9 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
   });
   it('[RF-NEXUS-020] si falta el acta, no se inicia el protocolo ni se entrega el prompt', async () => {
     const services: AdvisorServices = {
+      login: async () => {
+        throw Error('Acceso inesperado');
+      },
       profile: async () => profile,
       capture: async () => 'codex-cli 0.174.0',
       evidence: async () => false,

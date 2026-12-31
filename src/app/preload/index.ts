@@ -59,6 +59,8 @@ const api = deepFreeze<NousApi>({
   },
   consult: {
     status: (projectId, provider) => invoke(IpcChannel.consultStatus, { projectId, provider }),
+    login: (projectId, provider) => invoke(IpcChannel.consultLogin, { projectId, provider }),
+    cancelLogin: (projectId, provider) => invoke(IpcChannel.consultCancelLogin, { projectId, provider }),
     preview: (value) => invoke(IpcChannel.consultPreview, value),
     confirm: (p) => invoke(IpcChannel.consultConfirm, p),
     submit: (preview, token) => invoke(IpcChannel.consultSubmit, { preview, token }),

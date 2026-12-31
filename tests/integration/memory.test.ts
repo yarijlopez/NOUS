@@ -1,6 +1,6 @@
 // Integración de Memory con PostgreSQL 17 en `nous_test` (RF-MEMORY-001, RF-MEMORY-002, RF-PROJ-006, RF-SENTINEL-011).
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
@@ -143,10 +143,17 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
     if (!v.ok) expect(v.reason).toBe('hash');
   });
 
-  it('[RF-PROJ-001] [RF-PROJ-016] [RF-PROJ-006] registro, duplicado, desregistro sin borrar archivos y aislamiento', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'nous-it-proyecto-'));
-    await writeFile(join(dir, 'archivo.txt'), 'contenido');
+  it('[RF-PROJ-001] [RF-PROJ-002] [RNF-PORT-003] [RF-PROJ-016] [RF-PROJ-006] registro, duplicado por junction, desregistro sin borrar archivos y aislamiento', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'nous-it-proyecto-'));
     try {
+      let dir = root;
+      while (dir.length < 300) dir = join(dir, 'Proyecto Á con espacios');
+      await mkdir(dir, { recursive: true });
+      await writeFile(join(dir, 'archivo.txt'), 'contenido');
+      const alias = join(root, 'alias');
+      await symlink(dir, alias, 'junction');
+      const other = join(root, 'otro');
+      await mkdir(other);
       const projects = createProjectRepository(db);
       const guard = new PathGuard(defaultProtectedLocations(process.env));
       const audit = new AuditService({
@@ -168,7 +175,11 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
       const again = await registry.register(`${dir}\\`, 'c');
       expect(again.ok && again.value.outcome).toBe('existente');
       if (!a.ok) return;
-      const b = await registry.register(await mkdtemp(join(tmpdir(), 'nous-it-otro-')), 'c');
+      const linked = await registry.register(alias, 'c');
+      expect(linked.ok && linked.value.outcome).toBe('existente');
+      expect(linked.ok && linked.value.project.id).toBe(a.value.project.id);
+      expect(a.value.project.path.length).toBeGreaterThan(260);
+      const b = await registry.register(other, 'c');
       if (!b.ok) throw new Error('no registró B');
 
       // Aislamiento: una ejecución de A no es visible ni modificable desde B.
@@ -259,7 +270,7 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
       expect(back.ok && back.value.outcome).toBe('reactivado');
       expect(back.ok && back.value.project.id).toBe(a.value.project.id);
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await rm(root, { recursive: true, force: true });
     }
   });
 

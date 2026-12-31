@@ -71,6 +71,8 @@ export type Reply = z.infer<typeof replySchema>;
 export type ConsultationHistory = z.infer<typeof historySchema>;
 export interface ConsultationApi {
   status(projectId: string, provider: AdvisorProvider): Promise<Result<AdvisorStatus>>;
+  login(projectId: string, provider: AdvisorProvider): Promise<Result<AdvisorStatus>>;
+  cancelLogin(projectId: string, provider: AdvisorProvider): Promise<Result<boolean>>;
   preview(draft: Draft): Promise<Result<Preview>>;
   confirm(preview: Preview): Promise<Result<IssuedToken>>;
   submit(preview: Preview, token: string): Promise<Result<Reply>>;

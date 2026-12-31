@@ -9,6 +9,12 @@ Generada a partir de `npm run trace -- --json` (2026-12-10) y del resultado real
 
 Todas pasan, sin ninguna omitida, contra `nous_test` en PostgreSQL 17.11.
 
+### Aislamiento entre proyectos · 2026-12-31
+
+La tabla incorpora la validación de RF-PROJ-001, RF-PROJ-002, RF-PROJ-003 y RF-MEMORY-002 en Windows. Pasaron las 29 pruebas de integración seleccionadas (`memory`, `git-service`, `project-isolation` y `project-paths`) y la E2E `project-picker.spec.ts` en Electron. Las cifras del 10 de diciembre corresponden al cierre histórico.
+
+El registro compara la ruta canónica con la identidad guardada antes y después de consultar Git. Si ya apunta a otra carpeta, evita la consulta. Si cambia durante la detección y sigue cambiada al final, descarta la respuesta. Las pruebas usan *junctions* reales y un doble del detector para controlar esos instantes. Una sustitución temporal que se revierte entre ambas comprobaciones puede pasar inadvertida. Esta verificación local deja pendientes las pruebas de aislamiento de los agentes reales.
+
 Estados:
 
 - **Verificado:** pruebas ejecutadas que pasan y cubren los criterios del alcance de M0.
@@ -20,13 +26,13 @@ Los criterios que REQUIREMENTS asigna a una entrega posterior («Desde M1», «D
 
 | Estado | Requisitos |
 |---|---|
-| Verificado | 42 |
-| Parcialmente verificado | 26 |
+| Verificado | 44 |
+| Parcialmente verificado | 24 |
 | No ejecutado | 3 |
 | Bloqueado | 0 |
 | No aplicable todavía | 1 |
 
-Total: 72 requisitos de M0, 55 de ellos con prueba. P1 verificables por prueba sin ninguna prueba: 0.
+Total: 72 requisitos de M0, 56 de ellos con prueba. P1 verificables por prueba sin ninguna prueba: 0.
 
 | Requisito | Prioridad | Verificación | Estado | Evidencia |
 |---|---|---|---|---|
@@ -38,8 +44,8 @@ Total: 72 requisitos de M0, 55 de ellos con prueba. P1 verificables por prueba s
 | RF-STUDIO-009 · Proyecto activo y contexto visible | P1 | E2E | Parcialmente verificado | La demostración A comprueba que el proyecto activo persiste. Las unitarias descartan las respuestas tardías del proyecto anterior (revisión, hallazgo 2). Falta la E2E con dos proyectos de C1. El bloqueo por una ejecución activa (C2) no tiene E2E |
 | RF-STUDIO-011 · Indicadores de estado del sistema | P2 | E2E | Parcialmente verificado | Unitaria del disco. Los componentes ausentes se ven como «no disponible» en la E2E de RN-021. No se ha probado a detener el servicio de PostgreSQL (C1) |
 | RF-STUDIO-012 · Persistencia de preferencias de interfaz | P3 | E2E | Verificado | Lo comprueban la demostración A (tema y última vista tras reiniciar) y la integración. La terminal de C2 es de M2 |
-| RF-PROJ-001 · Registro de un proyecto existente | P1 | E2E | Parcialmente verificado | La integración y la demostración A comprueban que el registro no modifica archivos y que persiste tras reiniciar. Cancelar el selector (C1) no tiene prueba automática |
-| RF-PROJ-002 · Identidad y normalización de rutas en Windows | P1 | Integración | Verificado | PathGuard y registro: mayúsculas, separadores y duplicados |
+| RF-PROJ-001 · Registro de un proyecto existente | P1 | E2E | Verificado | La integración y la demostración A cubren archivos y persistencia. Al simular la cancelación del selector nativo, la E2E comprueba que se conservan la lista persistida y el proyecto activo en pantalla |
+| RF-PROJ-002 · Identidad y normalización de rutas en Windows | P1 | Integración | Verificado | PathGuard, registro de rutas de más de 260 caracteres en PostgreSQL, reapertura mediante una *junction* y detección de cambios de destino al consultar Git |
 | RF-PROJ-003 · Detección del repositorio Git | P1 | Integración | Verificado | Integración con un repositorio Git real, de solo lectura y sin credenciales en los remotos. Los filtros del repositorio no se ejecutan, y la rama se redacta (OBS-M0-24) |
 | RF-PROJ-006 · Sesiones e historiales independientes por proyecto | P1 | Integración | Verificado | Integración con dos proyectos en PostgreSQL |
 | RF-PROJ-016 · Desregistro de proyectos | P2 | Integración | Verificado | Lo comprueban la integración y la E2E: confirmación nativa vinculada a la versión del proyecto, mismos archivos tras desregistrar y reactivación |
@@ -48,7 +54,7 @@ Total: 72 requisitos de M0, 55 de ellos con prueba. P1 verificables por prueba s
 | RF-NEXUS-018 · Agente simulado | P1 | Integración | Verificado | Semilla reproducible (unitarias) y marca de simulación (E2E) |
 | RF-MODE-001 · Selección de modo y participantes | P1 | Unitaria | Verificado | Plantillas de modos y participantes |
 | RF-MEMORY-001 · Persistencia en PostgreSQL 17 con migraciones versionadas | P1 | Integración | Verificado | Integración: base vacía, reaplicación sin deriva, actualización y `EnvironmentGuard`. `nous_dev` migró de 0 a 3 en su primer arranque |
-| RF-MEMORY-002 · Memoria por proyecto y aislamiento | P1 | Integración | Parcialmente verificado | Aislamiento por proyecto en unitarias e integración. No hay prueba de fuga que recorra todas las consultas de la capa de acceso |
+| RF-MEMORY-002 · Memoria por proyecto y aislamiento | P1 | Integración | Verificado | Dos proyectos simultáneos en `nous_test`. Se comprueban tareas, ejecuciones, listados, transiciones, recuentos y claves compartidas con el ámbito global. Las operaciones por proyecto rechazan la ausencia del identificador. El listado interno de recuperación conserva su alcance global |
 | RF-SKILLS-001 · Skills de desarrollo frente a Skills administradas | P1 | Inspección | Verificado | Inspección: `npm run skills:check` |
 | RF-SKILLS-015 · Skills de desarrollo de NOUS (tipo A) | P1 | Inspección | Verificado | Inspección: `npm run skills:check` (réplica generada y hashes) |
 | RF-SENTINEL-001 · Protección de credenciales | P1 | Integración | Parcialmente verificado | PoC-03 automática, 19/19 sin fugas en argumentos, entornos ni registros. W1, W1b y W2 manuales siguen abiertos. No se ha escaneado la base tras una sesión |
@@ -88,7 +94,7 @@ Total: 72 requisitos de M0, 55 de ellos con prueba. P1 verificables por prueba s
 | RNF-MOD-001 · Modularidad y dirección de dependencias | P1 | Integración | Verificado | `tools/arch` sin ciclos ni importaciones prohibidas |
 | RNF-PORT-001 · Windows 11 como plataforma inicial | P1 | E2E | Verificado | Las 18 E2E pasan en Windows 11 (build 26300), sin omitidas |
 | RNF-PORT-002 · Preparación para macOS y Linux | P3 | Inspección | No aplicable todavía | Posterior al MVP |
-| RNF-PORT-003 · Rutas largas, Unicode y espacios | P1 | Integración | Verificado | Rutas largas, Unicode y espacios en PathGuard |
+| RNF-PORT-003 · Rutas largas, Unicode y espacios | P1 | Integración | Verificado | Rutas largas, Unicode y espacios en PathGuard y al registrar, desregistrar y reactivar un proyecto en PostgreSQL |
 | RNF-ACC-001 · Conformidad de accesibilidad | P2 | E2E | Parcialmente verificado | Contraste ≥ 4,5:1 en ambos temas, ya también `warning` (OBS-M0-11). Foco, objetivos y tamaños en E2E. Sin analizador automático de accesibilidad (C1) |
 | RNF-ACC-002 · Operación completa por teclado | P1 | E2E | Verificado | Vistas, preferencias y demostración completa solo con teclado (E2E) |
 | RNF-ACC-003 · Equivalencia con movimiento reducido | P1 | E2E | Verificado | Las cuatro fases se anuncian en texto con movimiento reducido (E2E) |

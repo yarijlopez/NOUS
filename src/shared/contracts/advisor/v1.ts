@@ -18,19 +18,25 @@ export const AdvisorAskSchema = AdvisorTargetSchema.extend({
     .refine((s) => Boolean(s.trim()) && !s.includes('\0')),
 });
 export type AdvisorAsk = z.infer<typeof AdvisorAskSchema>;
-export const AdvisorStatusSchema = z.strictObject({
-  provider: AdvisorProviderSchema,
-  installed: z.boolean(),
-  version: z
-    .string()
-    .regex(/^\d+\.\d+\.\d+$/)
-    .max(40)
-    .nullable(),
-  authentication: z.enum(['correcta', 'requerida', 'desconocida']),
-  available: z.boolean(),
-  detail: z.string().max(600),
-  loginCommand: z.string().max(8_192).nullable(),
-});
+export const AdvisorStatusSchema = z
+  .strictObject({
+    provider: AdvisorProviderSchema,
+    installed: z.boolean(),
+    version: z
+      .string()
+      .regex(/^\d+\.\d+\.\d+$/)
+      .max(40)
+      .nullable(),
+    authentication: z.enum(['correcta', 'requerida', 'desconocida']),
+    available: z.boolean(),
+    detail: z.string().max(600),
+    isolation: z.enum(['pendiente', 'verificado', 'desconocido']),
+  })
+  .refine(
+    (s) =>
+      !s.available ||
+      (s.installed && !!s.version && s.authentication === 'correcta' && s.isolation === 'verificado'),
+  );
 export type AdvisorStatus = z.infer<typeof AdvisorStatusSchema>;
 export type AdvisorUsage = z.infer<typeof usage>;
 const failure = z.strictObject({
@@ -64,12 +70,14 @@ const Path = z
 const startup = z.strictObject({ v: z.literal(1), exe: Path, environmentRoot: Path, tempDir: Path });
 export const AdvisorFrameSchema = z.discriminatedUnion('type', [
   startup.extend({ type: z.literal('status'), data: AdvisorTargetSchema }),
+  startup.extend({ type: z.literal('login'), data: AdvisorTargetSchema }),
   startup.extend({ type: z.literal('ask'), data: AdvisorAskSchema }),
   z.strictObject({ v: z.literal(1), type: z.literal('cancel') }),
 ]);
 export type AdvisorFrame = z.infer<typeof AdvisorFrameSchema>;
 export const AdvisorResultSchema = z.discriminatedUnion('type', [
   z.strictObject({ v: z.literal(1), type: z.literal('status'), data: AdvisorStatusSchema }),
+  z.strictObject({ v: z.literal(1), type: z.literal('login'), data: AdvisorStatusSchema }),
   z.strictObject({ v: z.literal(1), type: z.literal('ask'), data: AdvisorReplySchema }),
 ]);
 export type AdvisorResult = z.infer<typeof AdvisorResultSchema>;

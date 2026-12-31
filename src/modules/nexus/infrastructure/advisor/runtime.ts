@@ -11,6 +11,7 @@ import { capture, withCli, cancelled, Failure, requirePolicy } from './transport
 import { codexArgs, CodexProtocol, isolateSkills } from './codex';
 import { askClaude, checkClaude, claudeArgs, claudeAuth, claudeAuthenticated } from './claude';
 import { verifyEvidence } from './evidence';
+import { openLogin } from './login';
 
 type Invocation = Exclude<AdvisorFrame, { type: 'cancel' }>;
 export interface AdvisorServices {
@@ -18,11 +19,18 @@ export interface AdvisorServices {
   capture: typeof capture;
   withCli: typeof withCli;
   evidence: typeof verifyEvidence;
+  login: typeof openLogin;
 }
-const standard: AdvisorServices = { profile: makeProfile, capture, withCli, evidence: verifyEvidence };
+const standard: AdvisorServices = {
+  profile: makeProfile,
+  capture,
+  withCli,
+  evidence: verifyEvidence,
+  login: openLogin,
+};
 const pending =
   'Faltan evidencias de aislamiento y cancelación aprobadas para esta versión. Las consultas están bloqueadas.';
-const missing = 'Accede con la CLI oficial desde el perfil de NOUS de este proyecto.';
+const missing = 'Abre el acceso oficial y completa el inicio de sesión en tu navegador.';
 // Cortex termina la instrucción con un bloque JSON. Comprobamos también sus
 // valores sin escapes para conservar saltos de línea tras un marcador ya filtrado.
 export function sensitivePrompt(text: string, filter: SecretDetector) {
@@ -62,11 +70,25 @@ export async function runAdvisor(
     authentication: 'desconocida',
     available: false,
     detail: 'Sin verificar.',
-    loginCommand: null,
+    isolation: 'desconocido',
   };
   const filter = new SecretDetector();
   try {
     cancelled(signal);
+    if (request.type === 'login') {
+      const inspect = async () => {
+        const r = await runAdvisor({ ...request, type: 'status' }, signal, services);
+        requirePolicy(r.type === 'status');
+        return r.data;
+      };
+      const before = await inspect();
+      if (before.authentication !== 'requerida') return { v: 1, type: 'login', data: before };
+      cancelled(signal);
+      await services.login(await services.profile(request), signal);
+      cancelled(signal);
+      // El código de salida no acredita una sesión. Validar otra vez perfil, versión y política.
+      return { v: 1, type: 'login', data: await inspect() };
+    }
     const profile = await services.profile(request);
     const codex = provider === 'codex';
     const versionText = await services.capture(profile, ['--version'], signal);
@@ -76,6 +98,7 @@ export async function runAdvisor(
     requirePolicy(version);
     status.version = version;
     const allowed = await services.evidence(profile, version);
+    status.isolation = allowed ? 'verificado' : 'pendiente';
     cancelled(signal);
     if (request.type === 'ask' && !allowed) throw new Failure('E-CONFIG', pending);
     const auth = codex
@@ -119,7 +142,7 @@ export async function runAdvisor(
       return { v: 1, type: 'ask', data: { ok: false, code: problem.code, message: problem.message } };
     return {
       v: 1,
-      type: 'status',
+      type: request.type,
       data: { ...status, available: false, detail: problem.message, authentication: 'desconocida' },
     };
   }

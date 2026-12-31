@@ -2,6 +2,7 @@
 import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import type pg from 'pg';
+import { isUuid } from '../../../../shared/kernel/ids';
 import type {
   AgentRecord,
   AgentRepository,
@@ -31,6 +32,13 @@ function first<T>(rows: readonly T[]): T {
 
 export const createDrizzle = (pool: pg.Pool): Db => drizzle(pool, { schema });
 
+// RF-MEMORY-002. Un ámbito ausente es un error del llamador, incluso para lotes vacíos.
+// En SQL «project_id = NULL» daría un resultado vacío indistinguible de un proyecto sin datos.
+function requireProject(id: string): void {
+  if (typeof id !== 'string' || !isUuid(id.toLowerCase()))
+    throw new TypeError('Se requiere un identificador de proyecto válido.');
+}
+
 const ACTIVE_STATES = [
   'preparando_contexto',
   'en_ejecucion',
@@ -59,6 +67,7 @@ export function createProjectRepository(db: Db): ProjectRepository {
       return one(await db.select().from(projects).where(eq(projects.pathKey, pathKey)).limit(1));
     },
     async get(id) {
+      requireProject(id);
       return one(await db.select().from(projects).where(eq(projects.id, id)).limit(1));
     },
     async listRegistered() {
@@ -70,6 +79,7 @@ export function createProjectRepository(db: Db): ProjectRepository {
       return rows.map(toProject);
     },
     async insert(p) {
+      requireProject(p.id);
       const rows = await db
         .insert(projects)
         .values({
@@ -85,6 +95,7 @@ export function createProjectRepository(db: Db): ProjectRepository {
       return toProject(first(rows));
     },
     async reactivate(id, rowVersion, at) {
+      requireProject(id);
       return one(
         await db
           .update(projects)
@@ -94,6 +105,7 @@ export function createProjectRepository(db: Db): ProjectRepository {
       );
     },
     async unregister(id, rowVersion, at) {
+      requireProject(id);
       return one(
         await db
           .update(projects)
@@ -105,6 +117,7 @@ export function createProjectRepository(db: Db): ProjectRepository {
       );
     },
     async rename(id, rowVersion, name, at) {
+      requireProject(id);
       return one(
         await db
           .update(projects)
@@ -114,9 +127,11 @@ export function createProjectRepository(db: Db): ProjectRepository {
       );
     },
     async recordGitDetection(id, gitRoot, at) {
+      requireProject(id);
       await db.update(projects).set({ gitRoot, gitCheckedAt: at }).where(eq(projects.id, id));
     },
     async countRuns(projectId) {
+      requireProject(projectId);
       const r = await db.select({ n: count() }).from(runs).where(eq(runs.projectId, projectId));
       return Number(r[0]?.n ?? 0);
     },
@@ -126,6 +141,7 @@ export function createProjectRepository(db: Db): ProjectRepository {
 export function createSettingsRepository(db: Db): SettingsRepository {
   // Una sola sentencia INSERT … ON CONFLICT evita estados parciales entre claves relacionadas.
   const writeProject: SettingsRepository['setProjectBatch'] = async (projectId, entries, via, at) => {
+    requireProject(projectId);
     if (!entries.length) return;
     if (new Set(entries.map((e) => e.key)).size !== entries.length)
       throw new Error('Claves duplicadas en la configuración del proyecto.');
@@ -193,6 +209,7 @@ export function createSettingsRepository(db: Db): SettingsRepository {
       return r.length > 0;
     },
     async getForProject(projectId, keys) {
+      requireProject(projectId);
       if (keys.length === 0) return [];
       const rows = await db
         .select()
@@ -308,6 +325,7 @@ const toTask = (r: typeof tasks.$inferSelect): TaskRecord => ({
 export function createRunRepository(db: Db): RunRepository {
   return {
     async createTaskAndRun(task: NewTask, run, initial: NewTransition) {
+      requireProject(task.projectId);
       return db.transaction(async (tx) => {
         await tx.insert(tasks).values({
           id: task.id,
@@ -341,6 +359,7 @@ export function createRunRepository(db: Db): RunRepository {
       });
     },
     async appendTransition(projectId, runId, expectedRowVersion, t, terminal) {
+      requireProject(projectId);
       return db.transaction(async (tx) => {
         const updated = await tx
           .update(runs)
@@ -375,6 +394,7 @@ export function createRunRepository(db: Db): RunRepository {
       });
     },
     async get(projectId, runId) {
+      requireProject(projectId);
       const r = await db
         .select()
         .from(runs)
@@ -383,6 +403,7 @@ export function createRunRepository(db: Db): RunRepository {
       return r[0] ? toRun(r[0]) : null;
     },
     async getTask(projectId, taskId) {
+      requireProject(projectId);
       const r = await db
         .select()
         .from(tasks)
@@ -391,6 +412,7 @@ export function createRunRepository(db: Db): RunRepository {
       return r[0] ? toTask(r[0]) : null;
     },
     async list(projectId, limit) {
+      requireProject(projectId);
       const rows = await db
         .select()
         .from(runs)
@@ -400,6 +422,7 @@ export function createRunRepository(db: Db): RunRepository {
       return rows.map(toRun);
     },
     async listActive(projectId) {
+      requireProject(projectId);
       const rows = await db
         .select()
         .from(runs)
@@ -416,6 +439,7 @@ export function createRunRepository(db: Db): RunRepository {
       return rows.map(toRun);
     },
     async transitions(projectId, runId) {
+      requireProject(projectId);
       const owner = await db
         .select({ id: runs.id })
         .from(runs)

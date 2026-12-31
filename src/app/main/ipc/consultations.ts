@@ -18,6 +18,7 @@ import { ProjectIdInput, IssuedTokenSchema } from '../../../shared/contracts/ipc
 import { fail, ok } from '../../../shared/kernel/result';
 import type { Runtime } from '../runtime';
 import { AdvisorHost } from '../hosts/advisor-host';
+import { registerProviderLogin, type ActiveOperation } from './provider-login';
 import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
 import { matchesPreview, previewConsultation } from '../services/consultations';
@@ -75,16 +76,14 @@ export function registerConsultations(
   detector: SecretDetector,
 ) {
   let closing = false;
-  const running = new Map<
-    string,
-    { controller: AbortController; windowId: number; frame: string; done: Promise<void> }
-  >();
+  const running = new Map<string, ActiveOperation>();
   const host = new AdvisorHost({
     entry: join(__dirname, 'advisor-host.js'),
     environmentRoot: rt.environment.environmentRoot,
     tempDir: join(rt.environment.runRoot, 'tmp'),
     enabled: rt.environment.name !== 'test',
   });
+  registerProviderLogin(gateway, rt, gate, host, running, () => closing);
   const redact = (s: string) => detector.redact(s).text;
   async function active(id: string) {
     await rt.booted;
@@ -234,7 +233,7 @@ export function registerConsultations(
     maxPerSecond: 6,
     handle({ projectId }, { correlationId, origin }) {
       const c = running.get(projectId);
-      if (!c) return ok(false);
+      if (!c || c.login) return ok(false);
       if (c.windowId !== origin.webContentsId || c.frame !== origin.frameToken)
         return fail('E-POLICY', 'Consulta de otra ventana.', correlationId);
       c.controller.abort();

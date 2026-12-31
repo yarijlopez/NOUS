@@ -20,6 +20,8 @@ export const IpcChannel = {
   notesList: 'notes.list',
   notesChange: 'notes.change',
   consultStatus: 'consult.status',
+  consultLogin: 'consult.login',
+  consultCancelLogin: 'consult.cancelLogin',
   consultHistory: 'consult.history',
   consultPreview: 'consult.preview',
   consultConfirm: 'consult.confirm',

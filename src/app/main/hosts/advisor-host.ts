@@ -1,7 +1,7 @@
 // Un proceso por diagnóstico o consulta. No se acepta del renderer ningún ejecutable, ruta ni argumento.
 import { utilityProcess } from 'electron';
 import { advisorEnvironment } from '../adapters/platform';
-import { loginInstruction, locateAdvisor, sensitivePrompt } from '../../../modules/nexus/public';
+import { locateAdvisor, sensitivePrompt } from '../../../modules/nexus/public';
 import { SecretDetector } from '../../../modules/sentinel/public';
 import {
   AdvisorAskSchema,
@@ -43,6 +43,16 @@ export class AdvisorHost {
   constructor(private readonly opts: Options) {}
 
   async status(target: AdvisorTarget, signal?: AbortSignal): Promise<AdvisorStatus> {
+    return this.inspect('status', target, signal);
+  }
+  async login(target: AdvisorTarget, signal: AbortSignal): Promise<AdvisorStatus> {
+    return this.inspect('login', target, signal);
+  }
+  private async inspect(
+    type: 'status' | 'login',
+    target: AdvisorTarget,
+    signal?: AbortSignal,
+  ): Promise<AdvisorStatus> {
     const parsed = AdvisorTargetSchema.safeParse(target);
     if (!parsed.success) throw new TypeError('Destino no válido');
     const t = parsed.data;
@@ -53,23 +63,19 @@ export class AdvisorHost {
       authentication: 'desconocida',
       available: false,
       detail,
-      loginCommand: null,
+      isolation: 'desconocido',
     });
     if (!this.opts.enabled || this.disposed)
       return unavailableStatus('El entorno no admite conexiones reales.');
     const exe = await locateAdvisor(t.provider);
     if (!exe) return unavailableStatus('No se encontró el ejecutable oficial en las ubicaciones admitidas.');
-    const result = await this.exec('status', t, exe, signal);
+    const result = await this.exec(type, t, exe, signal);
     if (!('type' in result)) return unavailableStatus(result.message, true);
-    if (result.type !== 'status' || result.data.provider !== t.provider)
+    if (result.type !== type || result.data.provider !== t.provider)
       return unavailableStatus('Diagnóstico no válido.', true);
     return AdvisorStatusSchema.parse({
       ...result.data,
       detail: this.detector.redact(result.data.detail).text,
-      loginCommand:
-        result.data.authentication === 'requerida'
-          ? loginInstruction(this.opts.environmentRoot, exe, t.provider, t.projectId)
-          : null,
     });
   }
   async ask(input: AdvisorAsk, signal?: AbortSignal): Promise<AdvisorReply | LocalFailure> {
@@ -91,7 +97,7 @@ export class AdvisorHost {
       : { ...reply, message: this.detector.redact(reply.message).text };
   }
   private exec(
-    type: 'ask' | 'status',
+    type: 'ask' | 'status' | 'login',
     data: AdvisorTarget | AdvisorAsk,
     exe: string,
     signal?: AbortSignal,
@@ -142,7 +148,7 @@ export class AdvisorHost {
       };
       const deadline = setTimeout(
         () => stop(blocked('E-TIMEOUT', 'Se agotó el plazo del proveedor.')),
-        type === 'ask' ? 120_000 : 25_000,
+        type === 'login' ? 240_000 : type === 'ask' ? 120_000 : 25_000,
       );
       ctrl.signal.addEventListener('abort', () => stop(abort()), { once: true });
       child.on('exit', () => finish(unavailable()));
