@@ -1,7 +1,12 @@
+import { initialBudget, planEstimate } from './project-budget';
 import type { Draft, Preview, AdvisorProvider } from '../../../shared/contracts/ipc/consultations';
 import { estimateTokens, plainOutput, reduceTerminalOutput } from '../../../modules/cortex/public';
 
-export function previewConsultation(input: Draft, redact: (text: string) => string): Preview {
+export function previewConsultation(
+  input: Draft,
+  redact: (text: string) => string,
+  state = initialBudget(input.projectId),
+): Preview {
   const sharing = ['fusion', 'revision_cruzada', 'consejo'].includes(input.mode);
   const first = input.provider;
   const providers: AdvisorProvider[] = [first];
@@ -15,6 +20,14 @@ export function previewConsultation(input: Draft, redact: (text: string) => stri
     question,
     selection,
     providers,
+    estimate: planEstimate(state, {
+      ...input,
+      question,
+      selection,
+      providers,
+      allowSharing: sharing,
+      ...(input.mode === 'fusion' ? { synthesizer: first } : {}),
+    }),
     sharing,
     omittedLines,
     redacted: question !== input.question || filtered !== input.selection,
@@ -22,9 +35,14 @@ export function previewConsultation(input: Draft, redact: (text: string) => stri
   };
 }
 
-export function matchesPreview(value: Preview, redact: (text: string) => string) {
-  const expected = previewConsultation(value, redact);
+export function matchesPreview(
+  value: Preview,
+  redact: (text: string) => string,
+  state = initialBudget(value.projectId),
+) {
+  const expected = previewConsultation(value, redact, state);
   return (
+    JSON.stringify(expected.estimate) === JSON.stringify(value.estimate) &&
     expected.providers.join() === value.providers.join() &&
     value.calls === expected.calls &&
     value.sharing === expected.sharing &&

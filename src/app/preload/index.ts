@@ -45,6 +45,14 @@ function deepFreeze<T extends object>(o: T): T {
 const api = deepFreeze<NousApi>({
   terminal,
   backup: { create: () => invoke(IpcChannel.backupCreate, {}) },
+  patchReview: {
+    preview: (input) => invoke(IpcChannel.patchPreview, input),
+    exportSelection: (input) => invoke(IpcChannel.patchExport, input),
+  },
+  budget: {
+    get: (projectId) => invoke(IpcChannel.budgetGet, { projectId }),
+    set: (input) => invoke(IpcChannel.budgetSet, input),
+  },
   notes: {
     list: (input) => invoke(IpcChannel.notesList, input),
     change: (input) => invoke(IpcChannel.notesChange, input),

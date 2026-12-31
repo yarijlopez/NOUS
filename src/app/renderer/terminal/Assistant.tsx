@@ -27,6 +27,7 @@ interface Props {
   attachment: { text: string } | undefined;
   setAttachment: (value: { text: string } | undefined) => void;
   sending: (value: boolean) => void;
+  reviewPatch: (text: string) => void;
   selection: () => string;
 }
 const ideas = [
@@ -54,6 +55,7 @@ export function Assistant({
   setAttachment,
   selection,
   sending,
+  reviewPatch,
 }: Props) {
   const [provider, setProvider] = useState<AdvisorProvider>('codex');
   const [mode, setMode] = useState<Draft['mode']>('manual');
@@ -156,7 +158,10 @@ export function Assistant({
   }
   if (!show) return null;
   const enabled =
-    preview && statuses.length === preview.providers.length && statuses.every((s) => s.available);
+    preview &&
+    !preview.estimate.blocked &&
+    statuses.length === preview.providers.length &&
+    statuses.every((s) => s.available);
   const tip = preview && localTip(preview.question + ' ' + preview.selection);
   return (
     <section aria-label="Asistente de NOUS" ref={body} className={'asistente ' + color} id="asistente">
@@ -322,6 +327,23 @@ export function Assistant({
                 por envío, sin instrucciones ni respuestas. Hasta {preview.calls} envíos · límite{' '}
                 {preview.budgetTokens}
               </small>
+              <p>
+                Plan base · ≈ {preview.estimate.base.toLocaleString('es-MX')} tokens con instrucciones y
+                reserva de respuesta.{' '}
+                {preview.estimate.remaining !== null &&
+                  'Disponibles hoy · ' + preview.estimate.remaining.toLocaleString('es-MX') + ' tokens.'}
+              </p>
+              {preview.estimate.blocked ? (
+                <p className="warn" role="alert">
+                  {preview.estimate.blocked}
+                </p>
+              ) : (
+                preview.estimate.warning && (
+                  <p className="warn" role="status">
+                    {preview.estimate.warning}
+                  </p>
+                )
+              )}
               {preview.sharing && <p>Los participantes compartirán extractos de sus respuestas.</p>}
             </div>
             {!reply && (
@@ -390,6 +412,11 @@ export function Assistant({
                       {agentName(s.provider)} · {s.phase}
                     </b>
                     <p className="response-text">{s.text}</p>
+                    {/(?:^|\n)(?:--- \S|diff --git |[ \t]*```(?:diff|patch))/iu.test(s.text) && (
+                      <button type="button" className="ai-primary" onClick={() => reviewPatch(s.text)}>
+                        Revisar cambios propuestos
+                      </button>
+                    )}
                   </article>
                 ))}
                 <small>

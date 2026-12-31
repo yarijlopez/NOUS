@@ -18,7 +18,7 @@ export const es = {
   'vista.settings': 'Configuración',
   'barra.sinProyecto': 'Sin proyecto activo',
   'barra.recursos': 'Recursos no disponibles',
-  'barra.aprobaciones': 'Aprobaciones',
+  'barra.aprobaciones': 'Revisar parche',
   'barra.temaClaro': 'Cambiar a tema claro',
   'barra.temaOscuro': 'Cambiar a tema oscuro',
   'estado.noDisponible': 'No disponible',

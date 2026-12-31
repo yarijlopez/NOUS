@@ -19,6 +19,27 @@ import { Projects } from '../views/Projects';
 
 import { useTerminalDock, TerminalToggle } from '../terminal/Dock';
 const Terminal = lazy(() => import('../terminal/Terminal'));
+const PatchReview = lazy(() => import('../views/PatchReview'));
+function PatchDialog({ projectId, text, close }: { projectId: string; text: string; close: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = dialog.current;
+    d?.showModal();
+    return () => d?.close();
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      className="m-auto max-h-[90dvh] w-[min(94vw,950px)] overflow-y-auto rounded-primary border border-line bg-bg p-4 text-ink shadow-xl backdrop:bg-black/65"
+      aria-label="Revisión de cambios"
+      onCancel={close}
+    >
+      <Suspense fallback={<p role="status">{t('cargando')}</p>}>
+        <PatchReview projectId={projectId} initialText={text} onClose={close} />
+      </Suspense>
+    </dialog>
+  );
+}
 const EmptyView = () => null;
 
 // El Centro de control y Proyectos se cargan primero; el resto, bajo demanda (§23.1).
@@ -150,7 +171,7 @@ function Sidebar({ view }: { view: ViewId }) {
       </nav>
 
       <div className="mt-6 min-h-0 px-2.5">
-        <h2 className="text-xs font-semibold uppercase tracking-[0.45px] text-faint">
+        <h2 className="text-xs font-semibold uppercase tracking-[0.45px] text-muted">
           {t('lateral.proyectos')}
         </h2>
         <SidebarProjects />
@@ -218,7 +239,15 @@ function StatusIndicators() {
   );
 }
 
-function Topbar({ title, dock }: { title: string; dock: ReturnType<typeof useTerminalDock> }) {
+function Topbar({
+  title,
+  dock,
+  review,
+}: {
+  title: string;
+  review: () => void;
+  dock: ReturnType<typeof useTerminalDock>;
+}) {
   const tema = useStore((s) => s.prefs.tema);
   const project = useStore(
     (s) => s.projects?.projects.find((p) => p.id === s.projects?.activeProjectId) ?? null,
@@ -240,9 +269,10 @@ function Topbar({ title, dock }: { title: string; dock: ReturnType<typeof useTer
         <TerminalToggle dock={dock} />
         <button
           type="button"
-          disabled
-          title={t('estado.disponibleEn', { entrega: 'M1' })}
-          className="flex h-[34px] items-center gap-1.5 rounded-control border border-line px-2.5 text-sm text-muted opacity-60"
+          disabled={!project}
+          onClick={review}
+          title={project ? 'Revisar una propuesta de cambios' : 'Selecciona un proyecto'}
+          className="flex h-[34px] items-center gap-1.5 rounded-control border border-line px-2.5 text-sm text-ink hover:bg-sub disabled:opacity-60"
         >
           <Icon name="shield" size={16} />
           {t('barra.aprobaciones')}
@@ -273,6 +303,14 @@ export function AppShell() {
   const project = useStore(
     (s) => s.terminalProjects?.projects.find((p) => p.id === s.terminalProjects?.activeProjectId) ?? null,
   );
+  const activeId = useStore((s) => s.projects?.activeProjectId);
+  const [patch, openPatch] = useState<{ id: string; text: string }>();
+  const review = (text: string) => {
+    if (activeId && activeId === project?.id) openPatch({ id: activeId, text });
+  };
+  useEffect(() => {
+    openPatch(undefined);
+  }, [activeId]);
   const [seen, markSeen] = useState(false);
   useEffect(() => {
     if (dock.visible) markSeen(true);
@@ -298,7 +336,7 @@ export function AppShell() {
           { '--h-panel': dock.full || !dock.visible ? '0px' : dock.height + 'px' } as React.CSSProperties
         }
       >
-        <Topbar title={t(active.label)} dock={dock} />
+        <Topbar title={t(active.label)} dock={dock} review={() => review('')} />
         <main data-page={view} ref={main} className="mx-auto w-full max-w-[1600px] flex-1 px-[26px] py-6">
           <Suspense fallback={<p className="text-md text-muted">{t('cargando')}</p>}>
             <div key={active.id} className="arctic-enter">
@@ -308,10 +346,13 @@ export function AppShell() {
         </main>
         {(seen || dock.visible) && (
           <Suspense fallback={null}>
-            <Terminal dock={dock} key={project?.id ?? 'none'} project={project} />
+            <Terminal review={review} dock={dock} key={project?.id ?? 'none'} project={project} />
           </Suspense>
         )}
       </div>
+      {patch && patch.id === activeId && (
+        <PatchDialog projectId={patch.id} text={patch.text} close={() => openPatch(undefined)} />
+      )}
       {notice ? <Toast notice={notice} onClose={clearNotice} /> : null}
     </div>
   );

@@ -158,6 +158,19 @@ test('[RF-MEMORY-002] [RF-TERMINAL-003] [RF-TERMINAL-004] [RF-TERMINAL-005] [RF-
       await navigation('control').click();
       await navigation('historial').click();
       await expect(page.getByText('Pruebas de la consola', { exact: true })).toBeVisible();
+      await page.getByText('Pruebas de la consola', { exact: true }).click();
+      await page.getByRole('button', { name: 'Nueva versión' }).click();
+      await page.getByLabel('Decisión o lección').fill('Revisar también la orientación de los paneles.');
+      await page.getByRole('button', { name: 'Guardar para revisar' }).click();
+      await page.getByText('Pruebas de la consola', { exact: true }).click();
+      await page.getByText('Versiones anteriores', { exact: true }).click();
+      await page.getByRole('button', { name: 'Restaurar v1', exact: true }).click();
+      await page.getByLabel('Motivo', { exact: true }).fill('Mantener el alcance original.');
+      await page.getByRole('button', { name: 'Restaurar versión', exact: true }).click();
+      await expect(page.getByText(/Versión recuperada/)).toBeVisible();
+      await page.getByText('Pruebas de la consola', { exact: true }).click();
+      await expect(page.getByText(/Restaurada desde v1/)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Aprobar', exact: true })).toBeVisible();
       await shot('memoria');
       expect(errors).toEqual([]);
     } catch (error) {

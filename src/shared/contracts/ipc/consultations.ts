@@ -1,3 +1,4 @@
+import { estimateSchema } from './project-budget';
 import { z } from 'zod';
 import { AdvisorProviderSchema, type AdvisorProvider, type AdvisorStatus } from '../advisor/v1';
 interface IssuedToken {
@@ -21,6 +22,7 @@ export const previewSchema = draftSchema.extend({
   providers: z.array(AdvisorProviderSchema).min(1).max(2),
   sharing: z.boolean(),
   calls: z.int().min(1).max(7),
+  estimate: estimateSchema,
   estimatedInput: z.int().nonnegative(),
   redacted: z.boolean(),
   omittedLines: z.int().min(0).max(20000),

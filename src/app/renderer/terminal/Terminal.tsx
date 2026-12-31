@@ -103,8 +103,8 @@ function CloseDialog({ name, onClose, accept }: { name: string; onClose: () => v
     </dialog>
   );
 }
-type Props = { dock: Dock; project: ProjectView | null };
-export default function TerminalView({ dock, project }: Props) {
+type Props = { review: (text: string) => void; dock: Dock; project: ProjectView | null };
+export default function TerminalView({ dock, project, review }: Props) {
   const { full, visible, toggle } = dock;
   const version = useStore((s) => s.info?.appVersion ?? '');
   const [catalog, setCatalog] = useState<TerminalCatalog>();
@@ -229,6 +229,7 @@ export default function TerminalView({ dock, project }: Props) {
   useEffect(() => {
     if (!visible || !personal) return;
     const shortcut = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (e.key === 'Escape') {
         choose(false);
         showHelp('');
@@ -626,6 +627,7 @@ export default function TerminalView({ dock, project }: Props) {
           tabs.map((t) => (
             <Assistant
               key={'assistant-' + t.key}
+              reviewPatch={review}
               projectId={project.id}
               full={full}
               show={personal && ai && current === t.key}

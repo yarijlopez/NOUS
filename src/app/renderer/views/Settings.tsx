@@ -1,5 +1,6 @@
 // Configuración (RF-STUDIO-008): apariencia y movimiento persistentes, ritmo de la demostración, políticas en solo
 // lectura (sin opción para desactivar la aprobación obligatoria), almacenamiento y diagnóstico reales.
+import { ProjectBudget } from './ProjectBudget';
 import { useState } from 'react';
 import type { Preferences, SystemStatus } from '../../../shared/contracts/ipc/channels';
 import { Icon } from '../components/Icon';
@@ -66,6 +67,7 @@ function Rows({ rows, testId }: { rows: ReadonlyArray<readonly [string, string]>
 }
 
 export default function Settings() {
+  const projectId = useStore((s) => s.projects?.activeProjectId);
   const prefs = useStore((s) => s.prefs);
   const persisted = useStore((s) => s.prefsPersisted);
   const status = useStore((s) => s.status);
@@ -76,6 +78,7 @@ export default function Settings() {
         {t('config.descripcion')}
       </ViewHeader>
       <div className="grid grid-cols-2 gap-5 max-[1030px]:grid-cols-1">
+        {projectId && <ProjectBudget key={projectId} projectId={projectId} />}
         <Panel title={t('config.apariencia')}>
           <Choice
             name="tema"

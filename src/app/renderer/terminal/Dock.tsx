@@ -25,6 +25,7 @@ export function useTerminalDock(view: ViewId) {
   }, [full]);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
       if (!event.ctrlKey || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'j') return;
       event.preventDefault();
       toggle();

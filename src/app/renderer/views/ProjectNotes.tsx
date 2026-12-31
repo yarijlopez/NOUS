@@ -29,6 +29,7 @@ const TEXT = {
   action: {
     create: 'Crear nota',
     revise: 'Nueva versión',
+    restore: 'Restaurar versión',
     approve: 'Aprobar',
     reject: 'Rechazar',
     archive: 'Archivar',
@@ -36,10 +37,21 @@ const TEXT = {
   event: {
     create: 'Creación',
     revise: 'Edición',
+    restore: 'Restauración',
     approve: 'Aprobación',
     reject: 'Rechazo',
     archive: 'Archivo',
   },
+  restoreFrom: 'Restaurar v',
+  restoredFrom: 'Restaurada desde v',
+  restoreInfo: 'Se creará una nueva versión pendiente de aprobación. Se conservará el historial completo.',
+  restored: 'Versión recuperada. Revísala antes de aprobarla.',
+  suggestion: 'Sugerencia local',
+  evidence: 'Aprobaste sin fecha de vigencia las versiones',
+  proposal: 'Añade una fecha para saber cuándo volver a revisarla.',
+  due: 'Vigente hasta (UTC)',
+  setDate: 'Elegir fecha',
+  skip: 'Ahora no',
   title: 'Título',
   body: 'Decisión o lección',
   context: 'Contexto y motivo',
@@ -74,7 +86,11 @@ const button =
   'min-h-8 rounded-control px-3 py-1.5 text-sm font-semibold text-accent-ink hover:bg-sub disabled:opacity-50';
 const primary = button + ' bg-accent-soft';
 type Props = { projectId: string; api: NotesApi };
-type Edit = { action: 'create' } | { action: Exclude<NoteCommand['action'], 'create'>; note: ProjectNote };
+type Edit =
+  | { action: 'create' }
+  | { action: 'restore'; note: ProjectNote; sourceVersion: number }
+  | { action: 'revise'; note: ProjectNote; selectDate?: boolean }
+  | { action: 'approve' | 'archive' | 'reject'; note: ProjectNote };
 type Version = ProjectNote['revisions'][number];
 const stamp = (at: string) => new Date(at).toLocaleString('es', { dateStyle: 'medium', timeStyle: 'short' });
 const sourceLabel = (s: NotesPage['sources'][number]) =>
@@ -86,6 +102,7 @@ function Details({ entry }: { entry: Version }) {
     TEXT.context + ' · ' + c.context,
     c.alternatives && TEXT.alternatives + ' · ' + c.alternatives,
     c.validUntil && TEXT.expires + ' ' + c.validUntil + ' UTC',
+    entry.sourceVersion && TEXT.restoredFrom + entry.sourceVersion,
     entry.reason && TEXT.event[entry.action] + ' · ' + entry.reason,
   ];
   return (
@@ -104,9 +121,11 @@ function Details({ entry }: { entry: Version }) {
 }
 
 function Card({ note, edit }: { note: ProjectNote; edit: (v: Edit) => void }) {
+  const [dismissed, dismiss] = useState(false);
   const last = note.revisions.at(-1);
   if (!last) return null;
-  const action = (name: Exclude<Edit['action'], 'create'>) => (
+  const editable = !['archivada', 'rechazada'].includes(note.state) && note.version < 10;
+  const action = (name: Exclude<Edit['action'], 'create' | 'restore'>) => (
     <button className={name === 'approve' ? primary : button} onClick={() => edit({ action: name, note })}>
       {TEXT.action[name]}
     </button>
@@ -129,6 +148,20 @@ function Card({ note, edit }: { note: ProjectNote; edit: (v: Edit) => void }) {
         {note.source && ' · ' + TEXT.source + ' · ' + sourceLabel(note.source)}
       </p>
       <Details entry={last} />
+      {note.review && !dismissed && (
+        <aside aria-label={TEXT.suggestion} className="mt-3 rounded-control bg-accent-soft p-3 text-md">
+          <strong>{TEXT.suggestion}</strong>
+          <p className="mt-1">
+            {TEXT.evidence} {note.review.versions.map((v) => 'v' + v).join(', ')}. {TEXT.proposal}
+          </p>
+          <button className={button} onClick={() => edit({ action: 'revise', note, selectDate: true })}>
+            {TEXT.setDate}
+          </button>
+          <button className={button} onClick={() => dismiss(true)}>
+            {TEXT.skip}
+          </button>
+        </aside>
+      )}
       {note.revisions.length > 1 && (
         <details className="my-3 rounded-control bg-sub p-3 text-md">
           <summary className="cursor-pointer text-accent-ink">{TEXT.previous}</summary>
@@ -144,13 +177,22 @@ function Card({ note, edit }: { note: ProjectNote; edit: (v: Edit) => void }) {
                   {TEXT.event[rev.action]} · {stamp(rev.at)}
                 </p>
                 <Details entry={rev} />
+                {editable && (!rev.sha256 || rev.sha256 !== last.sha256) && (
+                  <button
+                    className={button}
+                    onClick={() => edit({ action: 'restore', note, sourceVersion: rev.version })}
+                  >
+                    {TEXT.restoreFrom}
+                    {rev.version}
+                  </button>
+                )}
               </div>
             ))}
         </details>
       )}
       <div className="mt-2 flex flex-wrap gap-1">
         {note.state === 'pendiente' && action('approve')}
-        {!['archivada', 'rechazada'].includes(note.state) && note.version < 10 && action('revise')}
+        {editable && action('revise')}
         {note.state === 'pendiente' && action('reject')}
         {note.state !== 'archivada' && action('archive')}
       </div>
@@ -168,7 +210,13 @@ interface EditorProps {
 }
 function Editor({ projectId, edit, sources, save, close, busy }: EditorProps) {
   const { action } = edit;
-  const last = edit.action === 'create' ? undefined : edit.note.revisions.at(-1);
+  const selectDate = edit.action === 'revise' && edit.selectDate === true;
+  const last =
+    edit.action === 'create'
+      ? undefined
+      : edit.action === 'restore'
+        ? edit.note.revisions[edit.sourceVersion - 1]
+        : edit.note.revisions.at(-1);
   const c = last?.content;
   const writing = action === 'create' || action === 'revise';
   return (
@@ -195,6 +243,15 @@ function Editor({ projectId, edit, sources, save, close, busy }: EditorProps) {
           });
         } else {
           const target = { projectId, id: edit.note.id, expectedVersion: edit.note.version };
+          if (edit.action === 'restore') {
+            save({
+              ...target,
+              action: edit.action,
+              sourceVersion: edit.sourceVersion,
+              reason: text('reason'),
+            });
+            return;
+          }
           save(
             edit.action === 'revise'
               ? { ...target, action: 'revise', content }
@@ -205,7 +262,7 @@ function Editor({ projectId, edit, sources, save, close, busy }: EditorProps) {
     >
       <fieldset disabled={busy} className="grid min-w-0 gap-3 text-md text-ink">
         <legend className="mb-2 font-semibold wrap-anywhere">
-          {TEXT.action[action]}
+          {edit.action === 'restore' ? TEXT.restoreFrom + edit.sourceVersion : TEXT.action[action]}
           {c && ' · ' + c.title}
         </legend>
         {action === 'create' && (
@@ -236,7 +293,7 @@ function Editor({ projectId, edit, sources, save, close, busy }: EditorProps) {
               {TEXT.title}
               <input
                 className={input}
-                autoFocus
+                autoFocus={!selectDate}
                 name="title"
                 required
                 maxLength={100}
@@ -258,13 +315,21 @@ function Editor({ projectId, edit, sources, save, close, busy }: EditorProps) {
               </label>
             ))}
             <label className="grid gap-1">
-              {TEXT.until}
-              <input className={input} type="date" name="validUntil" defaultValue={c?.validUntil ?? ''} />
+              {selectDate ? TEXT.due : TEXT.until}
+              <input
+                className={input}
+                type="date"
+                name="validUntil"
+                required={selectDate}
+                autoFocus={selectDate}
+                defaultValue={c?.validUntil ?? ''}
+              />
             </label>
             {action === 'revise' && <p className="text-muted">{TEXT.reset}</p>}
           </>
         ) : (
           <>
+            {action === 'restore' && <p className="text-muted">{TEXT.restoreInfo}</p>}
             {last && <Details entry={last} />}
             <label className="grid gap-1">
               {action === 'approve' ? TEXT.review : TEXT.reason}
@@ -336,7 +401,7 @@ function Notebook({ projectId, api }: Props) {
       }
       setEdit(undefined);
       search({ projectId, state: 'todas' });
-      notify(TEXT.done);
+      notify(cmd.action === 'restore' ? TEXT.restored : TEXT.done);
     } catch {
       report(TEXT.failed);
     } finally {

@@ -7,7 +7,7 @@ export const NOTES_PAGE_SIZE = 6;
 export const NOTES_VERSIONS = 12;
 const kind = z.enum(['decision', 'leccion']);
 const state = z.enum(['pendiente', 'vigente', 'caducada', 'rechazada', 'archivada']);
-const action = z.enum(['create', 'revise', 'approve', 'reject', 'archive']);
+const action = z.enum(['create', 'revise', 'restore', 'approve', 'reject', 'archive']);
 const project = z.strictObject({ projectId: z.uuid() });
 const version = z.int().min(1).max(NOTES_VERSIONS);
 // Los controles invisibles no se borran silenciosamente al guardar una nota.
@@ -39,6 +39,8 @@ const target = project.extend({ id: z.uuid(), expectedVersion: version });
 export const noteCommandSchema = z.discriminatedUnion('action', [
   project.extend({ action: z.literal('create'), kind, content, consultationId: z.uuid().nullable() }),
   target.extend({ action: z.literal('revise'), content }),
+  // Main vuelve a leer la revisión. El renderer no aporta su contenido ni su huella.
+  target.extend({ action: z.literal('restore'), sourceVersion: version, reason }),
   target.extend({ action: z.literal('approve'), reason }),
   target.extend({ action: z.literal('reject'), reason }),
   target.extend({ action: z.literal('archive'), reason }),
@@ -50,6 +52,12 @@ const revision = z.strictObject({
   by: z.literal('usuaria'),
   action,
   reason: reason.nullable(),
+  // Opcional por compatibilidad con las revisiones anteriores a la restauración.
+  sha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
+  sourceVersion: version.optional(),
   content,
 });
 export const storedNoteSchema = project.extend({
@@ -58,7 +66,12 @@ export const storedNoteSchema = project.extend({
   source: sourceSchema.nullable(),
   revisions: z.array(revision).min(1).max(NOTES_VERSIONS),
 });
-export const noteSchema = storedNoteSchema.extend({ version, state });
+export const noteSchema = storedNoteSchema.extend({
+  version,
+  state,
+  // Sugerencia local calculada al consultar. Nunca forma parte del registro persistido.
+  review: z.strictObject({ versions: z.array(version).min(2).max(NOTES_VERSIONS) }).optional(),
+});
 export const notesQuerySchema = project.extend({
   query: text(100).optional(),
   kind: kind.optional(),

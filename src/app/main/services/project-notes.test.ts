@@ -32,6 +32,21 @@ const approve = (note: ProjectNote) =>
     expectedVersion: note.version,
     reason: 'Revisión manual en el proyecto',
   }) as const;
+const restore = (note: ProjectNote, sourceVersion = 1) =>
+  ({
+    ...approve(note),
+    action: 'restore',
+    sourceVersion,
+    reason: 'Conservar la versión anterior',
+  }) as const;
+const revise = (note: ProjectNote, patch: Partial<typeof content> | { body: string; validUntil: null }) =>
+  ({
+    action: 'revise',
+    id: note.id,
+    projectId: note.projectId,
+    expectedVersion: note.version,
+    content: { ...content, ...patch },
+  }) as const;
 function value<T>(r: Result<T>) {
   if (!r.ok) throw new Error(r.error.code);
   return r.value;
@@ -152,7 +167,11 @@ describe('Historial de notas manuales', () => {
         await change({
           ...create,
           kind: 'leccion',
-          content: { ...content, title: 'Configuración ' + String(i) },
+          content: {
+            ...content,
+            title: 'Configuración ' + String(i),
+            body: 'Ajustar el parámetro ' + String(i),
+          },
         }),
       );
       value(await change(approve(n)));
@@ -255,5 +274,114 @@ describe('Historial de notas manuales', () => {
     const duplicate = { ...create, content: { ...content, title: '  BASE de DÁTOS  ' } };
     expect(await change(duplicate)).toMatchObject({ ok: false, error: { code: 'E-CONFLICT' } });
     expect(value(await list({ state: 'todas' })).notes).toEqual([n]);
+  });
+
+  it('[RF-MEMORY-007] restaura por referencia, conserva las versiones y exige otra aprobación', async () => {
+    const { change, list } = setup();
+    const first = value(await change(create));
+    const second = value(await change(revise(first, { body: 'Usar PostgreSQL 17' })));
+    const restored = value(await change(restore(second)));
+    expect(restored.revisions.slice(0, -1)).toEqual(second.revisions);
+    expect(restored).toMatchObject({ version: 3, state: 'pendiente' });
+    expect(restored.revisions.at(-1)).toMatchObject({
+      content,
+      by: 'usuaria',
+      action: 'restore',
+      sourceVersion: 1,
+      reason: restore(second).reason,
+      sha256: first.revisions[0]?.sha256,
+    });
+    expect(restored.revisions.at(-1)?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    expect(value(await list()).total).toBe(0);
+    const accepted = value(await change(approve(restored)));
+    expect(accepted.revisions.at(-1)?.sha256).toBe(first.revisions[0]?.sha256);
+    expect(value(await list()).notes[0]).toEqual(accepted);
+  });
+  it('[RF-MEMORY-007] impide restaurar contenido inyectado, fuentes ajenas, versiones actuales y cambios concurrentes', async () => {
+    const { change, list } = setup();
+    const first = value(await change(create));
+    const newer = value(await change(revise(first, { body: 'Otra decisión' })));
+    expect(noteCommandSchema.safeParse({ ...restore(newer), content }).success).toBe(false);
+    expect(noteCommandSchema.safeParse({ ...restore(newer), sha256: '0'.repeat(64) }).success).toBe(false);
+    for (const cmd of [
+      restore(first),
+      restore(newer, 0),
+      restore(newer, 2),
+      restore(newer, 9),
+      { ...restore(newer), projectId: B },
+      { ...restore(newer), reason: '' },
+    ]) {
+      expect((await change(cmd)).ok).toBe(false);
+    }
+    expect(value(await list({ state: 'todas' })).notes).toEqual([newer]);
+    const archived = value(await change({ ...approve(newer), action: 'archive' }));
+    expect((await change(restore(archived))).ok).toBe(false);
+  });
+  it('[RF-MEMORY-008] no recupera una versión caducada ni cambia su fecha en silencio', async () => {
+    const { change, expire } = setup();
+    const first = value(await change(create));
+    const newer = value(await change(revise(first, { validUntil: '2027-10-01' })));
+    expire();
+    expect(await change(restore(newer))).toMatchObject({ ok: false, error: { code: 'E-VALIDATION' } });
+  });
+  it('[RF-MEMORY-007] permite recuperar notas anteriores sin huellas y detecta alteraciones posteriores', async () => {
+    const { change, db, seed, list } = setup();
+    const first = value(await change(create));
+    const data = db.get(A + 'studio.notas.v1')?.value as ProjectNote[];
+    const legacy = data[0]?.revisions[0];
+    if (!legacy) throw new Error('Falta revisión de prueba');
+    delete legacy.sha256;
+    seed(A, 'studio.notas.v1', data);
+    const next = value(await change(revise(first, { body: 'Otro contenido' })));
+    value(await change(restore(next)));
+    const saved = db.get(A + 'studio.notas.v1')?.value as ProjectNote[];
+    const current = saved[0]?.revisions.at(-1);
+    if (!current) throw new Error('Falta revisión de prueba');
+    current.content.body = 'Contenido adulterado';
+    seed(A, 'studio.notas.v1', saved);
+    expect(await list({ state: 'todas' })).toMatchObject({ ok: false, error: { code: 'E-INTEGRITY' } });
+  });
+  it('[RF-MEMORY-010] evita duplicados con otro título al crear, editar o recuperar, sin eliminar notas anteriores', async () => {
+    const { change, list } = setup();
+    const first = value(await change(create));
+    const twin = { ...create, content: { ...content, title: 'Otro nombre', body: 'usar   POSTGRESQL' } };
+    expect(await change(twin)).toMatchObject({ ok: false, error: { code: 'E-CONFLICT' } });
+    const newer = value(await change(revise(first, { title: 'Versión nueva', body: 'Una opción distinta' })));
+    value(await change(twin));
+    expect(await change(revise(newer, { title: 'No duplicar' }))).toMatchObject({
+      ok: false,
+      error: { code: 'E-CONFLICT' },
+    });
+    expect(await change(restore(newer))).toMatchObject({ ok: false, error: { code: 'E-CONFLICT' } });
+    expect(value(await list({ state: 'todas' })).total).toBe(2);
+    expect((await change({ ...twin, projectId: B })).ok).toBe(true);
+  });
+  it('[RN-012] [RF-MEMORY-008] propone revisar la vigencia solo tras aprobaciones distintas, sin escribir ni consultar a un agente', async () => {
+    const { change, list, db } = setup();
+    const first = value(await change({ ...create, content: { ...content, validUntil: null } }));
+    const once = value(await change(approve(first)));
+    expect(once.review).toBeUndefined();
+    const same = value(await change(revise(once, { body: content.body, validUntil: null })));
+    const twice = value(await change(approve(same)));
+    expect(twice.review).toBeUndefined();
+    const edited = value(await change(revise(twice, { body: 'Decisión revisada', validUntil: null })));
+    expect(edited.review).toBeUndefined();
+    const third = value(await change(approve(edited)));
+    const before = JSON.stringify([...db]);
+    expect(value(await list()).notes[0]?.review).toEqual({ versions: [4, 6] });
+    expect(value(await list({ projectId: B })).total).toBe(0);
+    expect(JSON.stringify([...db])).toBe(before);
+    expect(before).not.toContain('"review"');
+    const dated = value(await change(revise(third, { body: 'Decisión revisada', validUntil: '2027-01-15' })));
+    expect(dated.state).toBe('pendiente');
+    expect(value(await change(approve(dated))).review).toBeUndefined();
+  });
+
+  it('[RF-MEMORY-008] una aprobación con vigencia no cuenta para la sugerencia de revisión', async () => {
+    const { change } = setup();
+    const original = value(await change(create));
+    const dated = value(await change(approve(original)));
+    const open = value(await change(revise(dated, { body: 'Nueva pauta', validUntil: null })));
+    expect(value(await change(approve(open))).review).toBeUndefined();
   });
 });

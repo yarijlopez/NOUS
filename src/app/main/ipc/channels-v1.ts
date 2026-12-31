@@ -42,6 +42,13 @@ import {
 } from '../../../shared/contracts/ipc/schemas';
 import { fail, ok, type Result } from '../../../shared/kernel/result';
 import type { SecretDetector, SensitiveAction } from '../../../modules/sentinel/public';
+import { PatchReviewService } from '../services/patch-review';
+import {
+  patchInputSchema,
+  patchSelectionSchema,
+  patchPreviewSchema,
+  patchExportSchema,
+} from '../../../shared/contracts/ipc/patch-review';
 import { ProjectNotesService } from '../services/project-notes';
 import {
   notesQuerySchema,
@@ -88,6 +95,48 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
     return { projects, activeProjectId: projects.some((p) => p.id === active) ? active : null };
   };
 
+  const patches = new PatchReviewService(detector);
+  gateway.register({
+    channel: IpcChannel.patchPreview,
+    kind: 'consulta',
+    maxPerSecond: 5,
+    input: patchInputSchema,
+    output: patchPreviewSchema,
+    handle: (input, { correlationId }) =>
+      exclusive(correlationId, async (c) => {
+        if (
+          (await c.preferences.activeProject()) !== input.projectId ||
+          !(await c.projects.get(input.projectId))
+        )
+          return fail('E-CONFLICT', 'El proyecto activo cambió.', correlationId);
+        return patches.preview(input, correlationId);
+      }),
+  });
+  gateway.register({
+    channel: IpcChannel.patchExport,
+    kind: 'orden',
+    maxPerSecond: 3,
+    input: patchSelectionSchema,
+    output: patchExportSchema,
+    handle: (input, { correlationId }) =>
+      exclusive(correlationId, async (c) => {
+        if (
+          (await c.preferences.activeProject()) !== input.projectId ||
+          !(await c.projects.get(input.projectId))
+        )
+          return fail('E-CONFLICT', 'El proyecto activo cambió.', correlationId);
+        const result = patches.exportSelection(input, correlationId);
+        if (result.ok)
+          await rt.audit({
+            actor: 'usuaria',
+            action: 'cambios.seleccion_preparada',
+            objectKind: 'proyecto',
+            objectRef: input.projectId,
+            details: { bloques: input.selected.length },
+          });
+        return result;
+      }),
+  });
   gateway.register({
     channel: IpcChannel.notesList,
     kind: 'consulta',
@@ -121,6 +170,10 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
             action: 'memoria.' + input.action,
             objectKind: 'nota',
             objectRef: result.value.id,
+            details: {
+              version: result.value.version,
+              ...(input.action === 'restore' ? { origen: input.sourceVersion } : {}),
+            },
           });
         return result;
       }),

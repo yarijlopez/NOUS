@@ -1,5 +1,7 @@
 // Nombres de los canales IPC v1 y forma de `window.nous`. Sin Zod: el preload lo importa y debe
 // quedar autocontenido en el sandbox (ARCHITECTURE §12.2). Los esquemas que valida main están en schemas.ts.
+import type { PatchReviewApi } from './patch-review';
+import type { BudgetApi } from './project-budget';
 import type { NotesApi } from './notes';
 import type { ConsultationApi } from './consultations';
 import type { TerminalApi } from './terminal';
@@ -11,6 +13,10 @@ export const IpcChannel = {
   terminalCatalog: 'terminal.catalog',
   terminalOpen: 'terminal.open',
   terminalClose: 'terminal.close',
+  patchPreview: 'patchReview.preview',
+  patchExport: 'patchReview.exportSelection',
+  budgetGet: 'budget.get',
+  budgetSet: 'budget.set',
   notesList: 'notes.list',
   notesChange: 'notes.change',
   consultStatus: 'consult.status',
@@ -262,6 +268,8 @@ export interface NousApi {
       Result<{ fileName: string; bytes: number; sha256: string; createdAt: string; verified: false } | null>
     >;
   };
+  readonly patchReview: PatchReviewApi;
+  readonly budget: BudgetApi;
   readonly notes: NotesApi;
   readonly consult: ConsultationApi;
   readonly terminal: TerminalApi;

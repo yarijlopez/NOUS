@@ -1,8 +1,8 @@
-// RF-MEMORY-002/003/006 a 009. Notas manuales de Studio, no conocimiento generado
+// RF-MEMORY-002/003/006 a 010. Notas manuales de Studio, no conocimiento generado
 // por Evolution (RN-012, INV-50). El vínculo con una consulta solo documenta el contexto.
 // Alcance temporal: settings por proyecto, sin búsqueda nativa ni historial de archivos.
 // No sustituye VersioningService, la verificación de ejecuciones ni el catálogo de Memory.
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { SettingsRepository } from '../../../modules/memory/public';
 import type { SecretDetector } from '../../../modules/sentinel/public';
@@ -15,6 +15,7 @@ import {
   storedNoteSchema,
   sourceSchema,
   type NoteCommand,
+  type NoteContent,
   type ProjectNote,
   type NotesPage,
   type NotesQuery,
@@ -38,18 +39,44 @@ function current(note: Stored) {
   return head;
 }
 
+// Se identifica la copia exacta para restauración y se compara por separado la coincidencia
+// textual entre notas del mismo tipo. Una huella no acredita autoría ni procede del renderer.
+function fingerprint(c: NoteContent, mode: 'exact' | 'duplicate' = 'exact') {
+  const fields = [c.body, c.context, c.alternatives];
+  const tuple =
+    mode === 'exact'
+      ? [c.title, ...fields, c.validUntil]
+      : [
+          ...fields.map((s) => s.normalize('NFC').trim().replace(/\s+/gu, ' ').toLocaleLowerCase('es')),
+          c.validUntil,
+        ];
+  return createHash('sha256').update(JSON.stringify(tuple)).digest('hex');
+}
+
 function allowed(before: Revision['action'] | undefined, next: Revision['action']) {
   if (!before) return next === 'create';
   if (before === 'archive') return false;
   if (next === 'archive') return true;
   if (before === 'reject') return false;
-  if (next === 'revise') return true;
-  return (before === 'create' || before === 'revise') && (next === 'approve' || next === 'reject');
+  if (next === 'revise' || next === 'restore') return true;
+  return (
+    (before === 'create' || before === 'revise' || before === 'restore') &&
+    (next === 'approve' || next === 'reject')
+  );
 }
 function consistent(note: Stored) {
   return note.revisions.every((rev, i) => {
     const prev = note.revisions[i - 1];
     if (rev.version !== i + 1 || !allowed(prev?.action, rev.action)) return false;
+    const hash = fingerprint(rev.content);
+    if (rev.sha256 && rev.sha256 !== hash) return false;
+    if (rev.action === 'restore') {
+      const source = rev.sourceVersion && note.revisions[rev.sourceVersion - 1];
+      return (
+        !!rev.reason && !!rev.sha256 && !!source && source.version < i && fingerprint(source.content) === hash
+      );
+    }
+    if (rev.sourceVersion !== undefined) return false;
     if (rev.action === 'create' || rev.action === 'revise') return rev.reason === null;
     return !!rev.reason && !!prev && JSON.stringify(rev.content) === JSON.stringify(prev.content);
   });
@@ -67,6 +94,19 @@ function view(note: Stored, today: string): ProjectNote {
           : action === 'approve'
             ? 'vigente'
             : 'pendiente';
+  // RN-012, INV-50. Solo observamos la frecuencia de las aprobaciones manuales de esta
+  // misma nota. No se analiza el texto de ninguna consulta ni se atribuyen éxitos al agente.
+  if (state === 'vigente' && !content.validUntil && version < NOTES_VERSIONS - 2) {
+    const approved = new Map<string, number>();
+    for (const rev of note.revisions) {
+      if (rev.action === 'approve' && !rev.content.validUntil)
+        approved.set(fingerprint(rev.content), rev.version);
+    }
+    if (approved.size >= 2) {
+      const versions = [...approved.values()].sort((a, b) => a - b);
+      return { ...note, state, version, review: { versions } };
+    }
+  }
   return { ...note, state, version };
 }
 
@@ -185,25 +225,39 @@ export class ProjectNotesService {
       if (!allowed(before?.action, action)) return conflict();
       const version = note.revisions.length + 1;
       // Se reserva espacio para la revisión humana y una última versión de archivo.
-      if (version > NOTES_VERSIONS || (action === 'revise' && version > NOTES_VERSIONS - 2))
+      if (
+        version > NOTES_VERSIONS ||
+        ((action === 'revise' || action === 'restore') && version > NOTES_VERSIONS - 2)
+      )
         return fail('E-RESOURCE', 'Límite de revisiones alcanzado. Puedes archivar esta nota.', correlation);
-      const content = 'content' in command ? command.content : before?.content;
+      const original = command.action === 'restore' ? note.revisions[command.sourceVersion - 1] : undefined;
+      if (action === 'restore' && (!original || !before || original.version >= before.version))
+        return fail('E-VALIDATION', 'Elige una versión anterior de esta nota.', correlation);
+      const content = 'content' in command ? command.content : (original?.content ?? before?.content);
       if (!content) return conflict();
       if (action !== 'archive' && action !== 'reject' && content.validUntil && content.validUntil < today)
-        return fail('E-VALIDATION', 'La vigencia terminó. Elige una fecha actual o futura.', correlation);
-      if (action === 'create' || action === 'revise') {
+        return fail(
+          'E-VALIDATION',
+          action === 'restore'
+            ? 'Esa versión caducó. Crea una versión nueva para actualizar su vigencia.'
+            : 'La vigencia terminó. Elige una fecha actual o futura.',
+          correlation,
+        );
+      if (action === 'create' || action === 'revise' || action === 'restore') {
+        const hash = fingerprint(content, 'duplicate');
         if (
           notes.some(
             (n) =>
               n.id !== note.id &&
               n.kind === note.kind &&
               !['archive', 'reject'].includes(current(n).action) &&
-              normalize(current(n).content.title) === normalize(content.title),
+              (normalize(current(n).content.title) === normalize(content.title) ||
+                fingerprint(current(n).content, 'duplicate') === hash),
           )
         )
           return fail(
             'E-CONFLICT',
-            'Ya existe una nota de este tipo con ese título. Revisa su versión.',
+            'Ya hay una nota del mismo tipo con ese título o contenido. Revisa la existente.',
             correlation,
           );
       }
@@ -213,6 +267,8 @@ export class ProjectNotesService {
         action,
         content,
         by: 'usuaria',
+        sha256: fingerprint(content),
+        ...(original ? { sourceVersion: original.version } : {}),
         reason: 'reason' in command ? command.reason : null,
       };
       const next = storedNoteSchema.parse({ ...note, revisions: [...note.revisions, revision] });

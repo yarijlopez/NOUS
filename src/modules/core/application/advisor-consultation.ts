@@ -43,7 +43,8 @@ export interface ConsultationDeps {
     signal?: AbortSignal,
     phase?: ConsultationPhase,
   ): Promise<
-    { ok: true; text: string; usage: ConsultationUsage } | { ok: false; code: string; message: string }
+    | { ok: true; text: string; usage: ConsultationUsage; budgetExceeded?: boolean }
+    | { ok: false; code: string; message: string; notSent?: boolean }
   >;
   redact(text: string): string;
   onBudgetWarning?(estimated: number, limit: number): void;
@@ -135,7 +136,7 @@ export async function runConsultation(
           return deadline.aborted ? timeout() : fail('E-PROVIDER', 'No se recibió una respuesta del agente.');
         }
         if (!reply.ok) {
-          budget.record(prompt, '', UNKNOWN_USAGE);
+          if (!reply.notSent) budget.record(prompt, '', UNKNOWN_USAGE);
           if (signal?.aborted) return cancelled();
           if (deadline.aborted) return timeout();
           const code = /^E-[A-Z-]{1,32}$/.test(reply.code) ? reply.code : 'E-PROVIDER';
@@ -148,7 +149,7 @@ export async function runConsultation(
         const text = sanitize(reply.text);
         if (!text.trim()) return fail('E-PROVIDER', 'El agente devolvió una respuesta vacía.');
         steps.push({ provider, phase, text, usage, estimatedTokens });
-        if (!check(0)) return overBudget();
+        if (reply.budgetExceeded || !check(0)) return overBudget();
       }
     }
     const last = steps.at(-1);

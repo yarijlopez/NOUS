@@ -1,0 +1,54 @@
+// RF-PROJ-010 · Propuestas de texto en memoria. El contrato no permite aplicar cambios.
+import { z } from 'zod';
+import type { Result } from '../../kernel/result';
+
+export const patchLimits = { chars: 100_000, files: 40, hunks: 160, lines: 4000, width: 4096 };
+const text = z.string().min(1).max(patchLimits.chars);
+const id = z.int().min(1).max(patchLimits.hunks);
+const count = z.int().min(0).max(patchLimits.lines);
+const position = z.int().min(0).max(99_999_999);
+export const patchInputSchema = z.strictObject({ projectId: z.uuid(), text });
+export const patchSelectionSchema = patchInputSchema.extend({
+  selected: z
+    .array(id)
+    .min(1)
+    .max(patchLimits.hunks)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
+const hunk = z.strictObject({
+  id,
+  oldStart: position,
+  oldCount: count,
+  newStart: position,
+  newCount: count,
+  label: z.string().max(patchLimits.width),
+  lines: z
+    .array(
+      z
+        .string()
+        .min(1)
+        .max(patchLimits.width)
+        .regex(/^[ +-]/u),
+    )
+    .min(1)
+    .max(patchLimits.lines),
+});
+const file = z.strictObject({
+  path: z.string().min(1).max(240),
+  hunks: z.array(hunk).min(1).max(patchLimits.hunks),
+});
+export const patchPreviewSchema = z.strictObject({
+  files: z.array(file).min(1).max(patchLimits.files),
+});
+export const patchExportSchema = z.strictObject({ text });
+export type PatchInput = z.infer<typeof patchInputSchema>;
+export type PatchSelection = z.infer<typeof patchSelectionSchema>;
+export type PatchPreview = z.infer<typeof patchPreviewSchema>;
+export type PatchFile = z.infer<typeof file>;
+export type PatchHunk = z.infer<typeof hunk>;
+export type PatchExport = z.infer<typeof patchExportSchema>;
+
+export interface PatchReviewApi {
+  preview(input: PatchInput): Promise<Result<PatchPreview>>;
+  exportSelection(input: PatchSelection): Promise<Result<PatchExport>>;
+}

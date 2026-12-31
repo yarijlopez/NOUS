@@ -93,6 +93,7 @@ test('[RF-PROJ-001] [RF-STUDIO-003] [RF-STUDIO-009] [RF-STUDIO-012] Demostració
   await page.getByRole('radio', { name: 'Reducido' }).check();
   await expect(page.getByTestId('prefs-persisted')).toHaveAttribute('data-persisted', 'true');
   await page.getByRole('button', { name: 'Proyectos', exact: true }).click();
+  await expect(page.getByText('Sin Git')).toBeVisible();
   await shot('demo-a-1-registrado.png');
   // La vista abierta se persiste agrupada: se espera a que conste antes de cerrar.
   await expect
@@ -112,6 +113,7 @@ test('[RF-PROJ-001] [RF-STUDIO-003] [RF-STUDIO-009] [RF-STUDIO-012] Demostració
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Proyectos');
   await expect(page.locator('[data-project]')).toHaveCount(1);
   await expect(page.locator('[data-project]').first()).toHaveAttribute('data-active', 'true');
+  await expect(page.getByText('Sin Git')).toBeVisible();
   await shot('demo-a-2-reabierto.png');
   // Vuelve al movimiento completo para la demostración B.
   await page.getByRole('button', { name: 'Configuración', exact: true }).click();
@@ -162,6 +164,8 @@ test('[RF-STUDIO-002] [RF-UX-005] [RF-UX-007] [RF-NEXUS-018] Demostración B: tr
   for (const step of await page.locator('[data-step]').all())
     await expect(step).toHaveAttribute('data-status', 'completado');
 
+  await page.locator('[data-step]').last().scrollIntoViewIfNeeded();
+  await shot('demo-b-4-aceptado.png');
   mkdirSync(BENCH, { recursive: true });
   writeFileSync(
     join(BENCH, 'bm-04.json'),

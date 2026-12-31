@@ -24,6 +24,28 @@ import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
 import { matchesPreview, previewConsultation } from '../services/consultations';
 
+import { loadBudget, saveBudget, reserveTurn, settleTurn } from '../services/project-budget';
+import {
+  budgetSchema,
+  budgetChangeSchema,
+  type BudgetChange,
+} from '../../../shared/contracts/ipc/project-budget';
+
+const limitAction: SensitiveAction<BudgetChange & { name: string }> = {
+  id: 'consulta.presupuesto',
+  describe: (p) => ({
+    title: 'Cambiar presupuesto de IA',
+    message: '¿Actualizar los límites de ' + p.name + '?',
+    detail: [
+      'Día UTC · ' + (p.policy.daily ?? 'sin límite'),
+      'Codex · ' + (p.policy.codex ?? 'sin límite'),
+      'Claude Code · ' + (p.policy['claude-code'] ?? 'sin límite'),
+      'Turno · ' + (p.policy.perTurn ?? 'sin límite'),
+      'Aviso · ' + p.policy.warningPercent + ' %',
+      'Las cantidades se expresan en tokens. Una respuesta en curso puede superar el límite.',
+    ].join('\n'),
+  }),
+};
 const historyKey = 'studio.consultas.v1';
 async function history(c: CoreServices, id: string) {
   const [row] = await c.memory.settings.getForProject(id, [historyKey]);
@@ -36,6 +58,8 @@ const action: SensitiveAction<Preview> = {
     message: '¿Compartir la vista previa con ' + p.providers.join(' y ') + '?',
     detail: [
       p.question,
+      'Plan base estimado · ' + p.estimate.base + ' tokens',
+      p.estimate.warning,
       p.selection ? 'Selección de terminal\n' + p.selection : '',
       p.sharing ? 'Habrá intercambio de respuestas entre agentes.' : 'Sin intercambio de respuestas.',
       'Modo ' +
@@ -72,6 +96,64 @@ export function registerConsultations(
   }
   const conflict = (id: string) =>
     fail('E-CONFLICT', 'El proyecto activo cambió o ya hay una consulta en curso.', id);
+  gateway.register({
+    channel: IpcChannel.budgetGet,
+    kind: 'consulta',
+    maxPerSecond: 8,
+    input: ProjectIdInput,
+    output: budgetSchema,
+    handle: ({ projectId }, { correlationId }) =>
+      gate.run(async () => {
+        const c = await active(projectId);
+        if (!c) return conflict(correlationId);
+        return ok(await loadBudget(c.memory.settings, projectId));
+      }),
+  });
+  gateway.register({
+    channel: IpcChannel.budgetSet,
+    kind: 'orden',
+    maxPerSecond: 2,
+    input: budgetChangeSchema,
+    output: budgetSchema,
+    async handle(input, { correlationId, origin }) {
+      const { projectId } = input;
+      const c = await active(projectId);
+      const project = await c?.projects.get(projectId);
+      if (!project || running.has(projectId)) return conflict(correlationId);
+      const context = { projectId };
+      const params = { ...input, name: project.name };
+      const grant = await rt.confirmations.request(limitAction, params, context, origin, correlationId);
+      if (!grant.ok) return grant;
+      return gate.run(async () => {
+        const owner = webContents.fromId(origin.webContentsId);
+        if (!owner || owner.mainFrame.frameToken !== origin.frameToken) return conflict(correlationId);
+        const permission = rt.confirmations.consume(
+          grant.value.token,
+          limitAction,
+          params,
+          context,
+          origin,
+          correlationId,
+        );
+        if (!permission.ok) return permission;
+        const core = await active(projectId);
+        if (!core || running.has(projectId)) return conflict(correlationId);
+        const before = await loadBudget(core.memory.settings, projectId);
+        if (before.date !== input.date || before.revision !== input.revision)
+          return fail('E-CONFLICT', 'Cambió el consumo. Actualiza el presupuesto.', correlationId);
+        const state = { ...before, policy: input.policy, revision: before.revision + 1 };
+        await saveBudget(core.memory.settings, state, 'usuaria_ipc');
+        await rt.audit({
+          actor: 'usuaria',
+          action: 'consulta.presupuesto',
+          objectKind: 'proyecto',
+          objectRef: projectId,
+          details: { revision: state.revision, ...state.policy },
+        });
+        return ok(state);
+      });
+    },
+  });
   gateway.register({
     channel: IpcChannel.consultStatus,
     kind: 'consulta',
@@ -111,7 +193,13 @@ export function registerConsultations(
           if ((await host.status({ projectId: draft.projectId, provider: alt })).available) provider = alt;
         }
       }
-      const preview = previewConsultation({ ...draft, provider }, redact);
+      const c = await active(draft.projectId);
+      if (!c) return conflict(correlationId);
+      const preview = previewConsultation(
+        { ...draft, provider },
+        redact,
+        await loadBudget(c.memory.settings, draft.projectId),
+      );
       if (!previewSchema.safeParse(preview).success)
         return fail('E-VALIDATION', 'Reduce la selección o revisa la pregunta.', correlationId);
       return ok(preview);
@@ -124,8 +212,16 @@ export function registerConsultations(
     output: IssuedTokenSchema,
     maxPerSecond: 2,
     async handle(p, { correlationId, origin }) {
-      if (!(await active(p.projectId)) || running.has(p.projectId)) return conflict(correlationId);
-      if (!matchesPreview(p, redact))
+      const c = await active(p.projectId);
+      if (!c || running.has(p.projectId)) return conflict(correlationId);
+      if (!matchesPreview(p, redact, await loadBudget(c.memory.settings, p.projectId)))
+        return fail(
+          'E-POLICY',
+          'Cambió el presupuesto o la consulta. Prepara otra vista previa.',
+          correlationId,
+        );
+      if (p.estimate.blocked) return fail('E-BUDGET', p.estimate.blocked, correlationId);
+      if (!p.question.trim())
         return fail('E-POLICY', 'Revisa de nuevo el contenido y los destinatarios.', correlationId);
       if (rt.environment.name === 'test')
         return fail('E-POLICY', 'No se permiten envíos en pruebas.', correlationId);
@@ -171,7 +267,13 @@ export function registerConsultations(
       try {
         const c = await gate.run(() => active(projectId));
         if (!c) return conflict(correlationId);
-        if (!owner || owner.mainFrame.frameToken !== origin.frameToken || !matchesPreview(p, redact))
+        let ledger = await loadBudget(c.memory.settings, projectId);
+        if (
+          !owner ||
+          owner.mainFrame.frameToken !== origin.frameToken ||
+          p.estimate.blocked ||
+          !matchesPreview(p, redact, ledger)
+        )
           return fail('E-POLICY', 'La vista previa ya no es válida.', correlationId);
         const profiles = await Promise.all(
           p.providers.map((provider) => host.status({ projectId, provider }, controller.signal)),
@@ -205,6 +307,7 @@ export function registerConsultations(
             'sistema',
             new Date(),
           );
+        let warned = false;
         const result = await runConsultation(
           {
             projectId,
@@ -214,9 +317,13 @@ export function registerConsultations(
             selection: p.selection,
             budgetTokens: p.budgetTokens,
             allowSharing: p.sharing,
+            softBudgetTokens: Math.ceil((p.budgetTokens * ledger.policy.warningPercent) / 100),
             ...(p.mode === 'fusion' ? { synthesizer: p.provider } : {}),
           },
           {
+            onBudgetWarning: () => {
+              warned = true;
+            },
             ask: async (req, signal, phase) => {
               // El identificador y el intento quedan registrados ANTES del envío.
               // Una caída deja el turno pendiente y nunca fuerza su repetición.
@@ -229,11 +336,57 @@ export function registerConsultations(
               };
               entry.turns.push(turn);
               await save();
-              if (signal?.aborted)
-                return { ok: false as const, code: 'E-CANCELLED', message: 'Cancelado antes del envío.' };
+              if (signal?.aborted) {
+                entry.turns.pop();
+                await save();
+                return {
+                  ok: false as const,
+                  notSent: true,
+                  code: 'E-CANCELLED',
+                  message: 'Cancelado antes del envío.',
+                };
+              }
+              const reserve = reserveTurn(ledger, req.provider, req.prompt);
+              if (!reserve) {
+                entry.turns.pop();
+                await save();
+                return {
+                  ok: false as const,
+                  notSent: true,
+                  code: 'E-BUDGET',
+                  message: 'Presupuesto insuficiente o cambio de día. Prepara una vista previa nueva.',
+                };
+              }
+              await saveBudget(c.memory.settings, reserve.next);
+              if (signal?.aborted) {
+                entry.turns.pop();
+                await saveBudget(c.memory.settings, { ...ledger, revision: reserve.next.revision + 1 });
+                await save();
+                return {
+                  ok: false as const,
+                  notSent: true,
+                  code: 'E-CANCELLED',
+                  message: 'Cancelado antes de enviar.',
+                };
+              }
               const response = await host.ask(req, signal);
               turn.status = response.ok ? 'confirmado' : 'incierto';
-              if (response.ok) turn.usage = response.usage;
+              if (response.ok) {
+                turn.usage = response.usage;
+                const settled = settleTurn(
+                  reserve,
+                  response.text,
+                  response.usage,
+                  turn.phase !== 'independiente',
+                );
+                ledger = settled.state;
+                warned ||= settled.warning;
+                await saveBudget(c.memory.settings, ledger);
+                if (settled.exceeded) {
+                  await save();
+                  return { ...response, budgetExceeded: true };
+                }
+              }
               await save();
               return response;
             },
@@ -245,7 +398,11 @@ export function registerConsultations(
           ok: result.ok,
           estimatedTokens: result.estimatedTokens,
           usage: result.usage,
-          message: result.ok ? 'Consulta completada' : redact(result.message).slice(0, 800),
+          message: result.ok
+            ? warned
+              ? 'Consulta completada. Se alcanzó el umbral de aviso previsto o medido.'
+              : 'Consulta completada'
+            : redact(result.message).slice(0, 800),
         };
         const response: Reply = {
           ...summary,

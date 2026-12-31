@@ -7,6 +7,7 @@ export {
   type ConsultationUsage,
 } from './application/advisor-consultation';
 export {
+  planConsultation,
   type ConsultationPhase,
   type ConsultationProvider,
   type ConsultationRequest,

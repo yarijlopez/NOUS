@@ -16,6 +16,10 @@ GIT-07 aprobado en revisión independiente tras corregir la carrera entre inicio
 En Windows 11 pasaron el verificador completo con 231 pruebas unitarias, 16 de integración en `nous_test` y 20 E2E sin omisiones. Las pruebas nuevas cubren RF-STUDIO-009 con tres repositorios y VT-02 con denegación de permisos de sesión. Las demostraciones A y B pasaron en Electron. El visto bueno de la usuaria al diseño de la terminal se refiere exclusivamente a esa interfaz. Los casos W1, W1b y W2 siguen pendientes.
 
 
+### Revisión visual de escritorio · 2026-12-31
+
+Revisión técnica independiente favorable de 21 capturas a 1440 × 900. Las 16 vistas en ambos temas y las cinco escenas de las demostraciones A y B permiten identificar el proyecto y los estados simulados. Se distingue la revisión de parches de la aprobación de un resultado. Las capturas de la demostración A esperan a que Git responda y la B incorpora una captura adicional tras la aceptación. La prueba de teclado y movimiento reducido se comprueba por separado. Esta revisión no constituye la aprobación personal de DOD-16.
+
 Documentos de la entrega:
 
 - [MATRIZ.md](MATRIZ.md): cobertura.
@@ -85,7 +89,7 @@ Cada corrección lleva una prueba que falló antes del cambio o que se comprobó
 ## Pendiente de la usuaria
 
 1. Aprobar las demostraciones A y B (DOD-16) e inspeccionar las capturas de `out/capturas/`, generadas al ejecutar `npm run test:e2e`:
-   - las 7 vistas en los temas claro y oscuro (`vista-{claro,oscuro}-{1..7}.png`);
+   - las 8 vistas en los temas claro y oscuro (`vista-{claro,oscuro}-{1..8}.png`), incluida Terminal en tercer lugar y Configuración en octavo,
    - y las demostraciones `demo-a-*` y `demo-b-*`.
 2. Ejecutar en un entorno autorizado los casos W1, W1b y W2 de PoC-03 (§3.6). Ningún agente los ejecuta.
 3. Decidir:
