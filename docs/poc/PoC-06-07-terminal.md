@@ -26,6 +26,12 @@ Las seis ejecuciones terminaron sin PID conocido superviviente y sin archivos nu
 
 **Aislamiento.** El puerto personal solo admite escritura, redimensionado, acuse y cierre. El host recibe el directorio validado de main y comprueba otra vez que siga siendo la misma carpeta canónica. El catálogo fija las ubicaciones y los argumentos. Las sesiones se abren sin cargar perfiles de inicio y CMD usa `/d`. El entorno se crea mediante `EnvBuilder`. El transporte en memoria elimina las cadenas de control OSC, DCS, SOS, PM y APC incluso entre fragmentos. No hay captura persistente de salida ni entrega a agentes. El historial propio del intérprete depende de su configuración.
 
+### Ensayo de carga en Studio
+
+Con la aplicación compilada y el entorno de pruebas disponible, `npm run bench -- tests/bench/bm05.spec.ts` abre CMD en una carpeta temporal de `nous_test`. Node genera 100 MiB de texto con control de flujo. Durante la salida se abre y se cierra el buscador. El ensayo comprueba un marcador final, una operación posterior y el cierre de la consola. Solo guarda métricas en `out/benchmarks/bm-05.json`.
+
+La memoria corresponde a la suma de conjuntos de trabajo que informa Electron. Se muestrea con pausas de 350 ms, por lo que puede omitir picos y no incluye todos los descendientes. El corte preventivo de 1300 MiB adicionales protege el ensayo y no fija el límite de aceptación. La latencia de búsqueda incluye el tiempo de Playwright. El marcador confirma que apareció el final, sin acreditar la entrega íntegra, la saturación de cada búfer ni el cumplimiento completo de BM-05.
+
 ## Recuperación en Studio
 
 La prueba de Electron `tests/e2e/terminal-recovery.spec.ts` inicia CMD en un proyecto temporal de `nous_test`, comprueba que su proceso hijo de PowerShell está vivo y detiene únicamente el auxiliar de esa sesión mediante su referencia de Electron. Comprueba la desaparición del proceso observado, el aviso de desconexión en la terminal, la apertura voluntaria de otra pestaña sin repetición de comandos y el código de una salida normal. Una tercera sesión bloquea el cambio de proyecto hasta recargar la ventana. Las pruebas de IPC y preload simulan un arranque agotado, una revocación antes del primer mensaje, una entrega tardía y la separación entre puertos.

@@ -219,6 +219,10 @@ export default function TerminalView({ dock, project, review }: Props) {
     update(active.key, { draft: value });
     input.current?.focus();
   };
+  const closeSearch = () => {
+    find(false);
+    controls.current.get(current)?.focus();
+  };
   const ask = () => {
     const text = controls.current.get(current)?.selection() ?? '';
     if (text && !active?.sending) {
@@ -233,7 +237,7 @@ export default function TerminalView({ dock, project, review }: Props) {
       if (e.key === 'Escape') {
         choose(false);
         showHelp('');
-        find(false);
+        if (search) closeSearch();
         return;
       }
       if (!e.ctrlKey || e.altKey) return;
@@ -243,7 +247,8 @@ export default function TerminalView({ dock, project, review }: Props) {
       }
       if (e.key.toLowerCase() === 'f' && controls.current.has(current)) {
         e.preventDefault();
-        find(true);
+        if (search) closeSearch();
+        else find(true);
       }
       if (e.key === 'Tab' && tabs.length > 1) {
         e.preventDefault();
@@ -541,7 +546,7 @@ export default function TerminalView({ dock, project, review }: Props) {
                 name="find"
                 title="Buscar en la salida"
                 disabled={active.initial === null}
-                click={() => find(!search)}
+                click={() => (search ? closeSearch() : find(true))}
               />
               <Tool
                 name="clear"
@@ -582,7 +587,7 @@ export default function TerminalView({ dock, project, review }: Props) {
                 if (e.key === 'Enter') controls.current.get(current)?.find(e.currentTarget.value, e.shiftKey);
               }}
             />
-            <Tool name="close" title="Cerrar búsqueda" click={() => find(false)} />
+            <Tool name="close" title="Cerrar búsqueda" click={closeSearch} />
           </div>
         )}
         {!personal ? <Agents /> : welcome}
