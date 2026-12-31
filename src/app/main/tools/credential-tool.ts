@@ -26,6 +26,7 @@ import {
   SECRET_ID_PATTERN,
   SecretDetector,
 } from '../../../modules/sentinel/public';
+import { supportsProjectServices } from '../adapters/platform';
 import { electronSafeStorage } from '../adapters/safe-storage';
 import { environmentRootOf } from '../environment';
 import { parsePoc03Input, runPoc03 } from './poc03';
@@ -41,6 +42,8 @@ function fatal(message: string): never {
 
 if (app.isPackaged) fatal('La herramienta de credenciales no está disponible en la aplicación empaquetada.');
 
+if (!supportsProjectServices(process.platform))
+  fatal('El aprovisionamiento no se ha validado en este sistema.');
 const args = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const [command, target] = args;
 const localEnv = process.env['LOCALAPPDATA'];

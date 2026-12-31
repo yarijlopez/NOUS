@@ -1,6 +1,7 @@
 // Raíz de composición de main (ARCHITECTURE §8 y §10.2). Registra los canales IPC v1 de forma síncrona y arranca
 // los servicios en segundo plano: la ventana aparece enseguida y cada canal espera al arranque. Sin PostgreSQL,
 // NOUS queda en modo degradado: los indicadores lo muestran y los casos de uso que necesitan datos responden E-DB.
+import { supportsProjectServices } from './adapters/platform';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
@@ -112,6 +113,7 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
     origins,
   };
   const detector = new SecretDetector();
+  const nativeServices = supportsProjectServices(process.platform);
   const logger = createFileLogger({ dir: join(environment.runRoot, 'logs'), detector });
   const log: Runtime['log'] = (level, event, data) =>
     logger.log({ level, module: 'main', event, ...(data ? { data } : {}) });
@@ -162,7 +164,7 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
   };
 
   // --- agent-host ---------------------------------------------------------------------------------------------
-  const hostTempKey = `agent-host-${process.pid}`;
+  const hostTempKey = `agent-host-${randomUUID()}`;
   const host = new AgentHostClient({
     spawn: () => spawnAgentHost(join(__dirname, 'agent-host.js'), join(temps.root, hostTempKey)),
     onStateChange: (state) =>
@@ -172,6 +174,7 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
   // Una sola promesa de arranque: dos órdenes simultáneas no lanzan dos hosts ni sustituyen el canal del primero.
   let hostStarting: Promise<boolean> | null = null;
   const ensureHost = (): Promise<boolean> => {
+    if (!nativeServices) return Promise.resolve(false);
     if (host.state === 'listo') return Promise.resolve(true);
     hostStarting ??= (async () => {
       await temps.acquire(hostTempKey);
@@ -249,6 +252,7 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
   }
 
   async function openDatabase(): Promise<void> {
+    if (!nativeServices) return;
     const r = await openMemory({
       environment: environment.name,
       environmentRoot: environment.environmentRoot,
@@ -298,7 +302,17 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
   const tryOpen = (): Promise<void> => (opening ??= openDatabase().finally(() => (opening = null)));
 
   async function boot(): Promise<void> {
-    const swept = await temps.sweep().catch(() => null);
+    if (!nativeServices) {
+      db = {
+        state: 'sin_aprovisionar',
+        detail:
+          'Vista de evaluación. Los proyectos, la terminal y los proveedores requieren adaptadores validados para este sistema.',
+        retry: false,
+      };
+      return;
+    }
+    // Cada prueba ya utiliza una raíz desechable. No se exploran sus subcarpetas al arrancar.
+    const swept = environment.name === 'test' ? null : await temps.sweep().catch(() => null);
     log('info', 'arranque', { entorno: environment.name, temporales: swept });
     if (environment.name === 'app') {
       db = {
@@ -429,7 +443,8 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
       await booted;
       await core?.orchestrator.shutdown().catch(() => undefined);
       await host.stop(2_000).catch(() => undefined);
-      await temps.release(hostTempKey).catch(() => undefined);
+      if (nativeServices && temps.isActive(hostTempKey))
+        await temps.release(hostTempKey).catch(() => undefined);
       events.close();
       await audit({ actor: 'sistema', action: 'sistema.cierre' });
       await core?.memory.close().catch(() => undefined);

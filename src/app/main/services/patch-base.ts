@@ -1,7 +1,7 @@
 // RF-PROJ-010/014. Comparación voluntaria y de solo lectura con objetos de HEAD.
 // No lee archivos de trabajo ni autoriza su modificación. Main retiene solo huellas.
 import { createHash, randomUUID } from 'node:crypto';
-import { win32 } from 'node:path';
+import { platformPaths } from '../adapters/platform';
 import {
   isWithin,
   pathKey,
@@ -63,7 +63,7 @@ export class PatchBase {
       if (projects.some((p) => p.id !== project.id && (isWithin(p.path, root) || isWithin(root, p.path))))
         return reject();
       for (const path of paths) {
-        const target = win32.resolve(root, path);
+        const target = platformPaths().resolve(root, path);
         if (!isWithin(root, target) || source.guard.isProtected(target)) return reject();
       }
       if (!reference && !(await consent(project.name, paths, root)))

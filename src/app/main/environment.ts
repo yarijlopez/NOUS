@@ -6,7 +6,7 @@
 // Lo que sí es por ejecución (registros, temporales, datos) vive en NOUS_TEST_ROOT, y cada ejecución usa su
 // propio esquema `t_<ejecución>` en nous_test (AD-27).
 import { createHash } from 'node:crypto';
-import { isAbsolute, join } from 'node:path';
+import { platformPaths, testPathKey, supportsProjectServices } from './adapters/platform';
 import type { NousEnvironmentName } from '../../shared/contracts/ipc/channels';
 
 export interface EnvironmentSelection {
@@ -22,6 +22,7 @@ export interface EnvironmentSelection {
 }
 
 export interface EnvironmentInput {
+  readonly platform?: NodeJS.Platform;
   readonly isPackaged: boolean;
   readonly env: Readonly<Record<string, string | undefined>>;
   readonly localAppData: string | undefined;
@@ -30,17 +31,23 @@ export interface EnvironmentInput {
 const TEST_SCHEMA = /^t_[a-z0-9]{6,32}$/;
 
 /** Esquema por defecto de una ejecución de pruebas: estable para la misma raíz (reinicios de la Demostración A). */
-export const testSchemaFor = (runRoot: string): string =>
-  `t_${createHash('sha256').update(runRoot.toLowerCase(), 'utf8').digest('hex').slice(0, 16)}`;
+export const testSchemaFor = (runRoot: string, platform: NodeJS.Platform = process.platform): string =>
+  `t_${createHash('sha256').update(testPathKey(runRoot, platform), 'utf8').digest('hex').slice(0, 16)}`;
 
-export function environmentRootOf(localAppData: string, name: 'dev' | 'test'): string {
-  return join(localAppData, 'NOUS', 'entornos', name);
+export function environmentRootOf(
+  localAppData: string,
+  name: 'dev' | 'test',
+  platform: NodeJS.Platform = process.platform,
+): string {
+  return platformPaths(platform).join(localAppData, 'NOUS', 'entornos', name);
 }
 
 export function selectEnvironment(input: EnvironmentInput): EnvironmentSelection {
+  const platform = input.platform ?? process.platform;
+  const { join, isAbsolute, resolve, parse } = platformPaths(platform);
   const local = input.localAppData;
-  if (!local || !isAbsolute(local)) {
-    throw new Error('No se puede determinar la raíz de datos (LOCALAPPDATA)');
+  if (!local || !isAbsolute(local) || resolve(local) === parse(resolve(local)).root) {
+    throw new Error('No se puede determinar la raíz de datos de la aplicación.');
   }
 
   // La aplicación empaquetada ignora cualquier variable que intente redirigirla.
@@ -51,24 +58,26 @@ export function selectEnvironment(input: EnvironmentInput): EnvironmentSelection
 
   if (input.env['NOUS_ENV'] === 'test') {
     const runRoot = input.env['NOUS_TEST_ROOT'];
-    if (!runRoot || !isAbsolute(runRoot)) {
+    if (!runRoot || !isAbsolute(runRoot) || resolve(runRoot) === parse(resolve(runRoot)).root) {
       throw new Error('El entorno test exige NOUS_TEST_ROOT con una ruta absoluta');
     }
     const requested = input.env['NOUS_TEST_SCHEMA'];
     if (requested !== undefined && !TEST_SCHEMA.test(requested)) {
       throw new Error('NOUS_TEST_SCHEMA no es un esquema de pruebas válido (t_<ejecución>)');
     }
-    const root = environmentRootOf(local, 'test');
+    const root = environmentRootOf(local, 'test', platform);
     return {
       name: 'test',
       userDataDir: join(root, 'electron'),
       environmentRoot: root,
-      runRoot,
-      schema: requested ?? testSchemaFor(runRoot),
+      runRoot: supportsProjectServices(platform)
+        ? runRoot
+        : join(root, 'runs', testSchemaFor(runRoot, platform)),
+      schema: requested ?? testSchemaFor(runRoot, platform),
     };
   }
 
-  const root = environmentRootOf(local, 'dev');
+  const root = environmentRootOf(local, 'dev', platform);
   return {
     name: 'dev',
     userDataDir: join(root, 'electron'),

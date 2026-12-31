@@ -2,6 +2,7 @@
 import { join } from 'node:path';
 import { app, net, session } from 'electron';
 import { compose } from './composition-root';
+import { localDataDirectory } from './adapters/platform';
 import { selectEnvironment } from './environment';
 import { APP_ORIGIN } from './security/app-protocol';
 import { buildCsp, inlineScriptHashes } from './security/csp';
@@ -13,7 +14,7 @@ import { createMainWindow } from './window';
 const environment = selectEnvironment({
   isPackaged: app.isPackaged,
   env: process.env,
-  localAppData: process.env['LOCALAPPDATA'],
+  localAppData: localDataDirectory(process.platform, process.env, () => app.getPath('appData')),
 });
 if (environment.userDataDir) app.setPath('userData', environment.userDataDir);
 

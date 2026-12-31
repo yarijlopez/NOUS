@@ -27,9 +27,7 @@ describe('TempManager', () => {
 
   it('[RF-STORAGE-006] la limpieza de arranque elimina lo antiguo y conserva lo reciente y lo que está en curso', async () => {
     const { mgr } = await fresh();
-    const old = await mgr.acquire('run-antigua');
-    await mgr.release('run-antigua');
-    await mkdir(old);
+    const old = await new TempManager(mgr.root).acquire('run-antigua');
     const busy = await mgr.acquire('run-en-curso');
     await mkdir(join(mgr.root, 'run-reciente'));
     const past = new Date(Date.now() - 48 * 3600_000);
@@ -56,6 +54,27 @@ describe('TempManager', () => {
     expect(await readdir(outside)).toEqual(['importante.txt']);
   });
 
+  it('[RF-STORAGE-006] conserva directorios ajenos aunque sean antiguos y usen una clave válida', async () => {
+    const { mgr } = await fresh();
+    const other = join(mgr.root, 'agent-host-123');
+    await mkdir(other, { recursive: true });
+    await writeFile(join(other, 'propio.txt'), 'privado');
+    const past = new Date(Date.now() - 48 * 3600000);
+    await utimes(other, past, past);
+    await expect(mgr.acquire('agent-host-123')).rejects.toThrow();
+    await mgr.release('agent-host-123');
+    expect((await mgr.sweep()).removed).toBe(0);
+    expect(await readdir(other)).toEqual(['propio.txt']);
+  });
+  it('[RF-STORAGE-006] una raíz enlazada no permite limpieza ni altas', async () => {
+    const { base, mgr } = await fresh();
+    const outside = join(base, 'fuera');
+    await mkdir(outside);
+    await symlink(outside, mgr.root, 'junction');
+    await expect(mgr.sweep()).rejects.toThrow();
+    await expect(mgr.acquire('test-123')).rejects.toThrow();
+    expect(await readdir(outside)).toEqual([]);
+  });
   it('[RF-STORAGE-006] rechaza claves que podrían salir de la raíz', async () => {
     const { mgr } = await fresh();
     await expect(mgr.acquire('..\\fuera')).rejects.toThrow();

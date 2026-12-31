@@ -1,8 +1,8 @@
 // Un proceso por diagnóstico o consulta. No se acepta del renderer ningún ejecutable, ruta ni argumento.
 import { utilityProcess } from 'electron';
-import { join } from 'node:path';
+import { advisorEnvironment } from '../adapters/platform';
 import { loginInstruction, locateAdvisor, sensitivePrompt } from '../../../modules/nexus/public';
-import { buildChildEnv, SecretDetector } from '../../../modules/sentinel/public';
+import { SecretDetector } from '../../../modules/sentinel/public';
 import {
   AdvisorAskSchema,
   AdvisorFrameSchema,
@@ -103,20 +103,13 @@ export class AdvisorHost {
     const { entry, environmentRoot, tempDir } = this.opts;
     const op = new Promise<AdvisorResult | AdvisorFailure>((resolve) => {
       const frame = AdvisorFrameSchema.parse({ v: 1, type, data, exe, environmentRoot, tempDir });
-      const system = process.env['SystemRoot'];
-      if (!system) return resolve(unavailable());
+      const env = advisorEnvironment(process.platform, process.env, tempDir);
+      if (!env) return resolve(unavailable());
       const child = utilityProcess.fork(entry, [], {
         serviceName: 'NOUS · Consulta',
         stdio: 'ignore',
         cwd: tempDir,
-        env: buildChildEnv({
-          base: process.env,
-          tempDir,
-          set: {
-            PATH: join(system, 'System32') + ';' + system,
-            ComSpec: join(system, 'System32', 'cmd.exe'),
-          },
-        }),
+        env,
       });
       let done = false;
       let reason: AdvisorFailure | undefined;
