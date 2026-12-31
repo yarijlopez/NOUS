@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
 import {
   createGitRunner,
+  readGitSnapshot,
   GitService,
   ModeTemplateRegistry,
   ProjectRegistry,
@@ -194,10 +195,8 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
     const ids = { newId: () => randomUUID() };
     const clock = { now: () => Date.now() };
     const guard = new PathGuard(defaultProtectedLocations(process.env));
-    const git = new GitService(
-      createGitRunner(buildChildEnv({ base: process.env, tempDir: temps.root })),
-      detector,
-    );
+    const runner = createGitRunner(buildChildEnv({ base: process.env, tempDir: temps.root }));
+    const git = new GitService(runner, detector);
     const templates = new ModeTemplateRegistry();
     const agents = new AgentRegistry(agentStoreOn(memory.agents), () => randomUUID(), Date.now);
     const runs = new RunService({
@@ -237,7 +236,16 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
       clock,
     });
     const preferences = new PreferencesService({ settings: memory.settings, audit: auditFn, now: Date.now });
-    return { memory, auditService, projects, runs, orchestrator, agents, preferences };
+    return {
+      memory,
+      auditService,
+      projects,
+      runs,
+      orchestrator,
+      agents,
+      preferences,
+      patchBase: { guard, snapshot: (root, paths) => readGitSnapshot(runner, root, paths) },
+    };
   }
 
   async function openDatabase(): Promise<void> {

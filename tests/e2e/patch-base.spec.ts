@@ -1,0 +1,114 @@
+import { _electron as electron, expect, test } from '@playwright/test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+
+test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta la selección al cambiar de commit', async () => {
+  test.skip(!provisioned, 'nous_test no está aprovisionada');
+  const run = createTestRun('nous-base-');
+  const app = await electron.launch({ args: [REPO], env: run.env() });
+  try {
+    const root = join(run.root, 'Atlas');
+    const hooks = join(run.root, 'sin-hooks');
+    mkdirSync(root);
+    mkdirSync(hooks);
+    const git = (...args: string[]) =>
+      execFileSync(
+        'git',
+        [
+          '-c',
+          'core.hooksPath=' + hooks,
+          '-c',
+          'user.name=Prueba',
+          '-c',
+          'user.email=local@example.invalid',
+          ...args,
+        ],
+        {
+          windowsHide: true,
+          cwd: root,
+          encoding: 'utf8',
+          env: {
+            SystemRoot: process.env['SystemRoot'],
+            PATH: process.env['PATH'],
+            GIT_CONFIG_NOSYSTEM: '1',
+            GIT_CONFIG_GLOBAL: join(run.root, 'sin-config'),
+            GIT_TERMINAL_PROMPT: '0',
+          },
+        },
+      ).trim();
+    git('init', '-q', '--template=', '-b', 'prueba');
+    mkdirSync(join(root, 'src'));
+    const file = join(root, 'src', 'total.ts');
+    const before = 'export function total(items: number[]) {\n  return items.reduce((a, b) => a + b);\n}\n';
+    writeFileSync(file, before);
+    git('add', '--', 'src/total.ts');
+    git('commit', '-q', '--no-gpg-sign', '-m', 'Base de prueba');
+    const head = git('rev-parse', 'HEAD');
+    const blob = git('rev-parse', 'HEAD:src/total.ts');
+    const local = before + '// borrador sin confirmar\n';
+    writeFileSync(file, local);
+    const page = await app.firstWindow();
+    await keepInFront(app);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await app.evaluate(({ dialog }, dir) => {
+      dialog.showOpenDialog = (() =>
+        Promise.resolve({ canceled: false, filePaths: [dir] })) as typeof dialog.showOpenDialog;
+      let count = 0;
+      dialog.showMessageBox = (() =>
+        Promise.resolve({
+          response: count++ === 0 ? 0 : 1,
+          checkboxChecked: false,
+        })) as unknown as typeof dialog.showMessageBox;
+    }, root);
+    await page.locator('[data-view=proyectos]').click();
+    await page.getByTestId('register-project').click();
+    await expect(page.getByTestId('active-project')).toContainText('Atlas');
+    await page.getByRole('button', { name: 'Revisar parche', exact: true }).click();
+    const modal = page.getByRole('dialog', { name: 'Revisión de cambios' });
+    const text = [
+      'diff --git a/src/total.ts b/src/total.ts',
+      'index ' + blob.slice(0, 9) + '..ffaaa01 100644',
+      '--- a/src/total.ts',
+      '+++ b/src/total.ts',
+      '@@ -1,3 +1,3 @@',
+      ' export function total(items: number[]) {',
+      '-  return items.reduce((a, b) => a + b);',
+      '+  return items.reduce((a, b) => a + b, 0);',
+      ' }',
+    ].join('\n');
+    const field = modal.getByLabel('Diff unificado');
+    await field.fill(text);
+    await modal.getByRole('checkbox', { name: 'Comparar con el último commit de Git' }).check();
+    const review = modal.getByRole('button', { name: 'Revisar propuesta' });
+    await review.click();
+    await expect(modal.getByRole('alert')).toContainText('Se canceló');
+    await field.fill(text.replace('a + b);', 'a - b);'));
+    await review.click();
+    await expect(modal.getByRole('alert')).toContainText('No se pudo cotejar');
+    await field.fill(text);
+    await review.click();
+    await expect(modal.getByText('Líneas cotejadas con HEAD · ' + head.slice(0, 12))).toBeVisible();
+    await modal.getByRole('button', { name: 'Aceptar bloque 1' }).click();
+    const prepare = modal.getByRole('button', { name: 'Preparar selección' });
+    await prepare.click();
+    await expect(modal.getByLabel('Propuesta seleccionada')).toHaveValue(/a \+ b, 0/);
+    expect(git('rev-parse', 'HEAD')).toBe(head);
+    expect(readFileSync(file, 'utf8')).toBe(local);
+    await modal.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+    const captures = join(REPO, 'out', 'capturas');
+    mkdirSync(captures, { recursive: true });
+    await page.screenshot({ path: join(captures, 'cotejo-git.png') });
+    git('commit', '-q', '--no-gpg-sign', '--allow-empty', '-m', 'Cambio de base');
+    await prepare.click();
+    await expect(modal.getByRole('alert')).toContainText('referencia caducó o cambió');
+    await expect(modal.getByLabel('Propuesta seleccionada')).toHaveCount(0);
+    await expect(field).toHaveValue(text);
+    expect(readFileSync(file, 'utf8')).toBe(local);
+  } finally {
+    await cleanupAll([() => app.close(), () => run.dispose()]);
+  }
+});

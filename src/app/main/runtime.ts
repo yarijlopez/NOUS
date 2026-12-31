@@ -12,9 +12,11 @@ import type { AuditRecordInput, AuditService, ConfirmationService } from '../../
 import type { DatabaseState, RunAction, RunView, SystemStatus } from '../../shared/contracts/ipc/channels';
 import type { EnvironmentSelection } from './environment';
 import type { EventHub } from './services/event-hub';
+import type { PatchSource } from './services/patch-base';
 import type { PreferencesService } from './services/preferences';
 
 export interface CoreServices {
+  readonly patchBase: PatchSource;
   readonly memory: MemoryHandle;
   readonly auditService: AuditService;
   readonly projects: ProjectRegistry;

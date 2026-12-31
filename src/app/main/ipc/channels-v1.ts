@@ -42,6 +42,8 @@ import {
 } from '../../../shared/contracts/ipc/schemas';
 import { fail, ok, type Result } from '../../../shared/kernel/result';
 import type { SecretDetector, SensitiveAction } from '../../../modules/sentinel/public';
+import { PatchBase } from '../services/patch-base';
+import { createNativeConfirmationPrompt } from '../confirmation/native-prompt';
 import { PatchReviewService } from '../services/patch-review';
 import {
   patchInputSchema,
@@ -96,20 +98,41 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
   };
 
   const patches = new PatchReviewService(detector);
+  const base = new PatchBase(detector);
+  const prompt = createNativeConfirmationPrompt();
   gateway.register({
     channel: IpcChannel.patchPreview,
     kind: 'consulta',
     maxPerSecond: 5,
     input: patchInputSchema,
     output: patchPreviewSchema,
-    handle: (input, { correlationId }) =>
+    handle: (input, { correlationId, origin }) =>
       exclusive(correlationId, async (c) => {
         if (
           (await c.preferences.activeProject()) !== input.projectId ||
           !(await c.projects.get(input.projectId))
         )
           return fail('E-CONFLICT', 'El proyecto activo cambió.', correlationId);
-        return patches.preview(input, correlationId);
+        const result = patches.preview(input, correlationId);
+        if (!result.ok || !input.verifyHead) return result;
+        const reference = await base.check(
+          c.patchBase,
+          await c.projects.list(),
+          origin,
+          input,
+          result.value,
+          correlationId,
+          (name, paths, root) =>
+            prompt.confirm(origin, {
+              title: 'Comparar con Git · Solo lectura',
+              message: '¿Comparar estos archivos de «' + name + '» con el último commit?',
+              detail:
+                root +
+                '\n\nNOUS leerá la versión guardada en Git ahora y al preparar la selección durante los próximos 10 minutos. No se leerán cambios sin confirmar ni se enviará contenido a la IA.\n\n' +
+                paths.join('\n'),
+            }),
+        );
+        return reference.ok ? ok({ ...result.value, reference: reference.value }) : reference;
       }),
   });
   gateway.register({
@@ -118,13 +141,29 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
     maxPerSecond: 3,
     input: patchSelectionSchema,
     output: patchExportSchema,
-    handle: (input, { correlationId }) =>
+    handle: (input, { correlationId, origin }) =>
       exclusive(correlationId, async (c) => {
         if (
           (await c.preferences.activeProject()) !== input.projectId ||
           !(await c.projects.get(input.projectId))
         )
           return fail('E-CONFLICT', 'El proyecto activo cambió.', correlationId);
+        if (input.reference) {
+          const request = { projectId: input.projectId, text: input.text, verifyHead: true };
+          const parsed = patches.preview(request, correlationId);
+          if (!parsed.ok) return parsed;
+          const checked = await base.check(
+            c.patchBase,
+            await c.projects.list(),
+            origin,
+            request,
+            parsed.value,
+            correlationId,
+            async () => false,
+            input.reference,
+          );
+          if (!checked.ok) return checked;
+        }
         const result = patches.exportSelection(input, correlationId);
         if (result.ok)
           await rt.audit({
@@ -132,7 +171,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
             action: 'cambios.seleccion_preparada',
             objectKind: 'proyecto',
             objectRef: input.projectId,
-            details: { bloques: input.selected.length },
+            details: { bloques: input.selected.length, cotejoGit: !!input.reference },
           });
         return result;
       }),
@@ -281,6 +320,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
         }
         if (projectId && !(await c.projects.get(projectId)))
           return fail('E-VALIDATION', 'El proyecto no está registrado.', correlationId);
+        if (current !== projectId) base.invalidate();
         await c.preferences.setActiveProject(projectId);
         return ok(await listProjects(c));
       }),
@@ -370,7 +410,10 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
           );
         const r = await c.projects.unregister(projectId, correlationId, confirmed);
         if (!r.ok) return r;
-        if ((await c.preferences.activeProject()) === projectId) await c.preferences.setActiveProject(null);
+        if ((await c.preferences.activeProject()) === projectId) {
+          base.invalidate();
+          await c.preferences.setActiveProject(null);
+        }
         return ok(await listProjects(c));
       }),
   });

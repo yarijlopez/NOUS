@@ -112,6 +112,7 @@ export default function PatchReview(props: Props) {
 }
 function Review({ projectId, initialText = '', onClose }: Props) {
   const [text, setText] = useState(initialText);
+  const [verifyHead, setVerifyHead] = useState(false);
   const [preview, show] = useState<PatchPreview>();
   const [fileIndex, selectFile] = useState(0);
   const [choices, setChoices] = useState<Choices>({});
@@ -153,8 +154,12 @@ function Review({ projectId, initialText = '', onClose }: Props) {
     restart();
     setBusy(true);
     try {
-      const response = await api.preview({ projectId, text });
+      const response = await api.preview({ projectId, text, verifyHead });
       if (response.ok) {
+        if (verifyHead && !response.value.reference) {
+          report(TEXT.mismatch);
+          return;
+        }
         show(response.value);
         requestAnimationFrame(() => filePicker.current?.focus());
       } else report(response.error.message);
@@ -169,9 +174,20 @@ function Review({ projectId, initialText = '', onClose }: Props) {
     resetOutput();
     setBusy(true);
     try {
-      const response = await api.exportSelection({ projectId, text, selected: accepted });
-      if (!response.ok) report(response.error.message);
-      else {
+      const response = await api.exportSelection({
+        projectId,
+        text,
+        selected: accepted,
+        ...(preview?.reference ? { reference: preview.reference } : {}),
+      });
+      if (!response.ok) {
+        if (preview?.reference) {
+          show(undefined);
+          restart();
+          requestAnimationFrame(() => original.current?.focus());
+        }
+        report(response.error.message);
+      } else {
         prepare(response.value.text);
         requestAnimationFrame(() => copyArea.current?.focus());
       }
@@ -244,6 +260,21 @@ function Review({ projectId, initialText = '', onClose }: Props) {
             <p className="text-md text-muted">
               {TEXT.paste} {TEXT.hint}
             </p>
+            <div className="space-y-1 rounded-control border border-line bg-sub p-3">
+              <label className="inline-flex min-h-7 items-center gap-2 font-semibold">
+                <input
+                  className="size-4"
+                  type="checkbox"
+                  checked={verifyHead}
+                  onChange={(e) => {
+                    setVerifyHead(e.target.checked);
+                    report('');
+                  }}
+                />
+                {TEXT.gitCheck}
+              </label>
+              <p className="text-sm text-muted">{TEXT.gitDetail}</p>
+            </div>
             {tooLong && (
               <p role="alert" className="text-danger">
                 {TEXT.tooLong}
@@ -275,6 +306,16 @@ function Review({ projectId, initialText = '', onClose }: Props) {
           </>
         ) : (
           <>
+            {preview.reference ? (
+              <div className="rounded-control border border-line bg-sub px-3 py-2">
+                <span className="font-semibold text-success" title={preview.reference.head}>
+                  {TEXT.compared(preview.reference.head)}
+                </span>
+                <p className="text-sm text-muted">{TEXT.baseHelp}</p>
+              </div>
+            ) : (
+              <p className="text-sm text-muted">{TEXT.noBase}</p>
+            )}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <span role="status" className="font-semibold tabular-nums">
                 {TEXT.count(accepted.length, hunks.length, rejected, pending)}

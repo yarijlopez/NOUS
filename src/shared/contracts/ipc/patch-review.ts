@@ -7,8 +7,11 @@ const text = z.string().min(1).max(patchLimits.chars);
 const id = z.int().min(1).max(patchLimits.hunks);
 const count = z.int().min(0).max(patchLimits.lines);
 const position = z.int().min(0).max(99_999_999);
-export const patchInputSchema = z.strictObject({ projectId: z.uuid(), text });
-export const patchSelectionSchema = patchInputSchema.extend({
+const input = z.strictObject({ projectId: z.uuid(), text });
+const reference = z.strictObject({ id: z.uuid(), head: z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/) });
+export const patchInputSchema = input.extend({ verifyHead: z.boolean().optional() });
+export const patchSelectionSchema = input.extend({
+  reference: reference.optional(),
   selected: z
     .array(id)
     .min(1)
@@ -34,10 +37,15 @@ const hunk = z.strictObject({
     .max(patchLimits.lines),
 });
 const file = z.strictObject({
+  oldBlob: z
+    .string()
+    .regex(/^[0-9a-f]{4,64}$/)
+    .optional(),
   path: z.string().min(1).max(240),
   hunks: z.array(hunk).min(1).max(patchLimits.hunks),
 });
 export const patchPreviewSchema = z.strictObject({
+  reference: reference.optional(),
   files: z.array(file).min(1).max(patchLimits.files),
 });
 export const patchExportSchema = z.strictObject({ text });

@@ -6,7 +6,14 @@ export const patchReviewText = {
   intro: 'Elige qué bloques quieres copiar. Tu selección se descarta al cerrar y no modifica archivos.',
   source: 'Diff unificado',
   paste: 'Pega un diff unificado o una respuesta con un único bloque de código marcado como diff o patch.',
-  hint: 'Solo cambios de texto en archivos existentes. Evita datos privados. La base y los archivos originales no se comprueban.',
+  hint: 'Solo cambios de texto en archivos existentes. Evita datos privados.',
+  gitCheck: 'Comparar con el último commit de Git',
+  gitDetail:
+    'Hasta 8 archivos. Revisa las líneas originales de HEAD, sin incluir cambios locales sin confirmar.',
+  noBase: 'Solo texto · Sin cotejo con Git',
+  compared: (head: string) => 'Líneas cotejadas con HEAD · ' + head.slice(0, 12),
+  baseHelp: 'Se volverá a comprobar el commit al preparar la selección. La comparación vence en 10 minutos.',
+  mismatch: 'La referencia dejó de ser válida. Vuelve a revisar el texto.',
   example:
     '--- a/src/saludo.ts\n+++ b/src/saludo.ts\n@@ -1 +1 @@\n-const saludo = "Hola";\n+const saludo = "Buenos días";',
   tooLong: 'El texto supera los 100 000 caracteres. Divídelo en propuestas más pequeñas.',

@@ -20,7 +20,17 @@ El registro diario separa mediciones, estimaciones y reservas. Si el proceso pie
 
 El botón Revisar parche abre un revisor de texto con un proyecto activo. Admite un diff unificado de modificaciones a archivos de texto existentes. También se puede abrir desde una respuesta de IA que contenga un diff. La usuaria selecciona por archivo o por bloque. Preparar selección reconstruye los bloques aceptados y ajusta su numeración. Al cerrar se descarta el texto. Solo se audita el número de bloques preparados y el proyecto.
 
-La preparación carece de permisos para escribir o ejecutar el parche. Quedan pendientes el contraste con el commit y los archivos reales, la vinculación de la autorización a esos hashes, los artefactos previos, el diario de aplicación, la verificación y la recuperación de cambios parciales de RF-PROJ-010 y RF-PROJ-014. El proyecto de la prueba en Electron conserva el mismo contenido tras aceptar un bloque y rechazar otro.
+La preparación carece de permisos para escribir o ejecutar el parche. El proyecto de la prueba en Electron conserva el mismo contenido tras aceptar un bloque y rechazar otro.
+
+### Cotejo opcional con Git
+
+Al marcar «Comparar con el último commit de Git», un diálogo nativo pide permiso para leer los objetos correspondientes a las rutas indicadas. Muestra la raíz registrada. La comparación usa los blobs originales del commit local sin consultar el índice ni el contenido de los archivos de trabajo. Se cotejan las líneas de contexto y eliminación en su posición exacta, y el prefijo de objeto antiguo si lo indica el diff. No se puede determinar a partir de un diff pegado en qué commit se escribió. Las líneas locales sin confirmar quedan fuera de la comparación.
+
+El cotejo admite un máximo de ocho archivos normales de texto UTF-8 con salto final, hasta 256 KiB por archivo y 1 MiB en conjunto. Exige una raíz Git propia y excluye proyectos registrados superpuestos, repositorios enlazados, objetos compartidos mediante alternates, archivos marcados como ejecutables e inserciones sin contexto. Las comprobaciones de rutas y metadatos no son una garantía de aislamiento físico de toda la información interna de un repositorio manipulado. Usa esta opción en repositorios locales de confianza.
+
+El proceso principal vincula durante diez minutos la última comparación a la ventana y su marco, al proyecto, al diff, al commit y a las huellas de los archivos. Al preparar vuelve a comprobar la base. Si detecta un conflicto, borra la selección y permite revisar de nuevo el texto original. El documento preparado para copiar es una instantánea. La comparación ni bloquea Git ni concede permiso de escritura. La prueba en `tests/e2e/patch-base.spec.ts` confirma el rechazo tras cambiar de commit incluso si el árbol de Git es idéntico.
+
+Quedan pendientes el contraste con el árbol de trabajo, la aprobación de escritura vinculada a las huellas, los artefactos previos, el diario de aplicación, la verificación y la recuperación de cambios parciales de RF-PROJ-010 y RF-PROJ-014.
 
 ## Memoria
 

@@ -104,7 +104,7 @@ const HEADER = /^@@ -(\d{1,8})(?:,(\d{1,4}))? \+(\d{1,8})(?:,(\d{1,4}))? @@( .*)
 function boundary(start: number, count: number) {
   return count === 0 ? start : start - 1;
 }
-function parse(lines: string[]): PatchPreview {
+function parse(lines: string[], includeIndex: boolean): PatchPreview {
   const files: PatchFile[] = [];
   const names = new Set<string>();
   let i = 0;
@@ -114,8 +114,11 @@ function parse(lines: string[]): PatchPreview {
   while (i < lines.length) {
     check(files.length < limit.files, 'limits');
     const git = peek().startsWith('diff --git ') ? take() : null;
+    let oldBlob: string | undefined;
     if (git && peek().startsWith('index ')) {
-      check(/^index [0-9a-f]{4,64}\.\.[0-9a-f]{4,64}(?: 100644)?$/i.test(take()), 'meta');
+      const index = /^index ([0-9a-f]{4,64})\.\.[0-9a-f]{4,64}(?: 100644)?$/i.exec(take());
+      check(index?.[1], 'meta');
+      if (includeIndex) oldBlob = index[1].toLowerCase();
     }
     check(peek().startsWith('--- '), git || files.length ? 'meta' : 'format');
     const before = take().slice(4).replace(/\t$/, '');
@@ -169,7 +172,7 @@ function parse(lines: string[]): PatchPreview {
       hunks.push({ id: serial, oldStart, oldCount, newStart, newCount, label: head[5] ?? '', lines: body });
     }
     check(hunks.length, 'hunk');
-    files.push({ path, hunks });
+    files.push({ path, hunks, ...(oldBlob ? { oldBlob } : {}) });
   }
   return { files };
 }
@@ -203,10 +206,10 @@ export class PatchReviewService {
   private inspect(text: string) {
     check(!text.includes('[REDACTADO') && !this.detector.redact(text).findings.length, 'secret');
   }
-  private read(source: string) {
+  private read(source: string, includeIndex = false) {
     const lines = linesOf(source);
     this.inspect(lines.join('\n'));
-    const proposal = parse(lines);
+    const proposal = parse(lines, includeIndex);
     for (const file of proposal.files) {
       for (const hunk of file.hunks) {
         // Una credencial de varias líneas puede quedar fragmentada por los signos del diff.
@@ -228,7 +231,7 @@ export class PatchReviewService {
     return result(correlation, () => {
       const data = patchInputSchema.safeParse(input);
       check(data.success, 'input');
-      return this.read(data.data.text);
+      return this.read(data.data.text, data.data.verifyHead);
     });
   }
 

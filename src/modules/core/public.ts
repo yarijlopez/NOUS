@@ -42,6 +42,7 @@ export {
   type ParticipantSelection,
   type Primitive,
 } from './domain/modes';
+export { readGitSnapshot } from './infrastructure/git-snapshot';
 export type { GitInfo, GitRemote, GitTreeState } from './domain/git';
 export {
   normalizeProjectName,
