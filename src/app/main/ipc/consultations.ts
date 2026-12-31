@@ -271,10 +271,11 @@ export function registerConsultations(
         );
         if (controller.signal.aborted)
           return fail('E-CONFLICT', 'Consulta cancelada antes del envío.', correlationId);
-        if (profiles.some((profile) => !profile.available))
+        const blocked = profiles.find((profile) => !profile.available);
+        if (blocked)
           return fail(
             'E-POLICY',
-            'Los perfiles elegidos deben estar conectados y con aislamiento verificado.',
+            blocked.detail || 'Comprueba la sesión, el aislamiento y la cuota de los perfiles elegidos.',
             correlationId,
           );
         const journal = await openJournal(store, ledger, p, (req, signal) => host.ask(req, signal));

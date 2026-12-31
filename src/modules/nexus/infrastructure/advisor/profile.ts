@@ -113,7 +113,14 @@ export async function makeProfile(frame: Start): Promise<Profile> {
             DISABLE_TELEMETRY: '1',
             DISABLE_ERROR_REPORTING: '1',
             CLAUDE_CODE_SAFE_MODE: '1',
-            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
+            // La restricción general puede omitir los contadores de la suscripción.
+            // Se desactivan por separado telemetría, informes, encuestas y actualizaciones.
+            ...(frame.type === 'login' ? { CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } : {}),
+            CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY: '1',
+            CLAUDE_CODE_DISABLE_OFFICIAL_MARKETPLACE_AUTOINSTALL: '1',
+            CLAUDE_CODE_DISABLE_FAST_MODE: '1',
+            DISABLE_EXTRA_USAGE_COMMAND: '1',
+            DO_NOT_TRACK: '1',
             CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
           }),
     },

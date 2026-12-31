@@ -1,8 +1,10 @@
 // RF-NEXUS-004, 009, 010, 020. Superficie estable de App Server, sin experimentalApi.
 import { usageDetails } from '../../../../shared/kernel/token-usage';
 import { z } from 'zod';
-import type { AdvisorReply, AdvisorUsage } from '../../../../shared/contracts/advisor/v1';
+import type { AdvisorQuota, AdvisorReply, AdvisorUsage } from '../../../../shared/contracts/advisor/v1';
 import { pathKey } from '../../../sentinel/public';
+import { codexPlan, parseCodexQuota } from './codex-quota';
+import { usageBlock } from './included-usage';
 import type { Profile } from './profile';
 import { Failure, requirePolicy, type Pipe } from './transport';
 
@@ -209,11 +211,15 @@ const deltas = new Set([
   'model/safetyBuffering/updated',
 ]);
 
+const quotaMethod = 'account/rateLimits/read';
+
 export class CodexProtocol {
   private sequence = 0;
+  private quota: AdvisorQuota | undefined;
   private constructor(
     readonly pipe: Pipe,
     readonly authenticated: boolean,
+    private plan?: string,
   ) {}
   private async get() {
     for (;;) {
@@ -227,11 +233,18 @@ export class CodexProtocol {
       if (data.method && (data.error || data.result !== undefined)) throw new Failure('E-PROVIDER');
       // Los avisos de configuración, extensiones y cambios de política no son metadatos inocuos.
       if (data.method === 'account/updated') {
-        const mode = z.object({ authMode: z.literal('chatgpt').nullable() }).safeParse(data.params);
+        this.quota = undefined;
+        const mode = z
+          .object({ authMode: z.literal('chatgpt').nullable(), planType: z.unknown().optional() })
+          .safeParse(data.params);
         requirePolicy(mode.success && (!this.authenticated || mode.data.authMode === 'chatgpt'));
+        const plan = codexPlan(mode.data.planType);
+        if (this.authenticated && plan && plan !== this.plan) this.plan = 'unknown';
+      } else if (data.method === 'account/rateLimits/updated') {
+        this.quota = undefined;
       } else if (data.method === 'remoteControl/status/changed') {
         requirePolicy(z.object({ status: z.literal('disabled') }).safeParse(data.params).success);
-      } else if (data.method !== 'account/rateLimits/updated' && data.method !== 'deprecationNotice') {
+      } else if (data.method !== 'deprecationNotice') {
         return data;
       }
     }
@@ -246,7 +259,10 @@ export class CodexProtocol {
         scope.handle(m.method, m.params);
         continue;
       }
-      if (m.id !== id || m.error || m.result === undefined) throw new Failure('E-PROVIDER');
+      if (m.id !== id) throw new Failure('E-PROVIDER');
+      // Únicamente el rechazo RPC correlacionado de la lectura opcional indica cuota desconocida.
+      if (method === quotaMethod && m.error && m.result === undefined) return undefined;
+      if (m.error || m.result === undefined) throw new Failure('E-PROVIDER');
       return m.result;
     }
   }
@@ -264,12 +280,19 @@ export class CodexProtocol {
     const f = checked.data.config.features;
     requirePolicy(off.every((k) => f[k] === false) && f['skip_host_skill_discovery'] === true);
     const account = z
-      .object({ account: z.object({ type: z.string() }).nullable() })
+      .object({ account: z.object({ type: z.string(), planType: z.unknown().optional() }).nullable() })
       .parse(await client.request('account/read', { refreshToken: false }));
     requirePolicy(!account.account || account.account.type === 'chatgpt');
-    const ready = new CodexProtocol(pipe, !!account.account);
+    const ready = new CodexProtocol(pipe, !!account.account, codexPlan(account.account?.planType));
     ready.sequence = client.sequence;
     return ready;
+  }
+  async readQuota(): Promise<AdvisorQuota | undefined> {
+    if (!this.authenticated) return undefined;
+    this.quota = undefined;
+    const result = await this.request(quotaMethod, { excludeResetCreditDetails: true });
+    this.quota = parseCodexQuota(result, Date.now(), this.plan);
+    return structuredClone(this.quota);
   }
   async activeSkills(cwd: string) {
     const report = z
@@ -294,6 +317,8 @@ export class CodexProtocol {
   }
   async ask(profile: Profile, prompt: string): Promise<AdvisorReply> {
     if (!this.authenticated) throw new Failure('E-AUTH');
+    const initialBlock = usageBlock(this.quota);
+    if (initialBlock) throw initialBlock;
     const scope = new Scope(profile.cwd);
     const approvals = { approvalPolicy: 'on-request', approvalsReviewer: 'user' };
     const setup = {
@@ -319,6 +344,11 @@ export class CodexProtocol {
       input: [{ type: 'text', text: prompt, text_elements: [] }],
       sandboxPolicy: { type: 'readOnly', networkAccess: false },
     };
+    // RN-033. Al abrir el hilo la cuota puede caducar o invalidarse por un aviso.
+    // La lectura solo sirve para un turno y se comprueba justo antes de enviar el texto.
+    const block = usageBlock(this.quota);
+    this.quota = undefined;
+    if (block) throw block;
     const result = z.object({ turn: started }).safeParse(await this.request('turn/start', input, scope));
     requirePolicy(result.success);
     const turnId = result.data.turn.id;

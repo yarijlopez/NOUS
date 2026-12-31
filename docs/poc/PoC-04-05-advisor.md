@@ -8,6 +8,15 @@
 
 Windows informó firmas Authenticode válidas para los dos ejecutables de desarrollo comprobados el mismo día. Los firmantes fueron OpenAI OpCo, LLC y Anthropic, PBC. Esta comprobación puntual debe repetirse en el laboratorio con los binarios que se vayan a acreditar.
 
+### Consulta de cuota sin enviar texto
+
+El 31 de diciembre de 2026 en Windows, los clientes oficiales conectados a los perfiles de desarrollo devolvieron datos de suscripción sin abrir un turno. En Codex 0.174.0 se observó la ventana semanal y la señal de disponibilidad de créditos. En Claude Code 2.1.358 se observaron los límites de cinco horas, semanal y semanal de modelo y el estado del uso adicional. No se guardan datos de cuenta, importes, porcentajes personales ni transcripciones en este informe. Obtener esos contadores no acredita la capacidad de generar respuestas.
+
+- Codex usa [`account/rateLimits/read`](https://learn.chatgpt.com/docs/app-server) sin datos de créditos de reinicio. Prefiere el grupo de Codex y solo recurre al campo anterior si no hay mapa. Una actualización de cuenta o cuota entre la lectura y el envío invalida el permiso. No se consumen reinicios.
+- Claude utiliza el cliente original por entrada y salida estándar. El contrato experimental `SDKControlGetUsageRequest` publicado en los tipos de [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk/v/0.3.358) describe `get_usage`. Se solicita `skip_behaviors: true` para evitar la lectura de transcripciones locales. No se instala el SDK. Una respuesta sin límites se considera desconocida. Nunca se infiere el coste ni el saldo a partir de los tokens.
+- En el primer intento Claude indicó que había límites disponibles pero devolvió el campo vacío. En otra lectura, con desactivación individual de [telemetría e informes](https://code.claude.com/docs/en/data-usage), actualizaciones y encuestas, informó los límites. La observación no demuestra causalidad. Se conserva el bloqueo general de tráfico no esencial en el acceso. En el diagnóstico y la consulta la desactivación individual no garantiza que todo el tráfico auxiliar esté bloqueado. La configuración efectiva, los destinos y el tráfico siguen pendientes de verificación en PoC-04.
+- La revisión `advisor-text-3` requiere nuevas evidencias. El control local de RN-033 detiene los envíos si falta confirmación del plan incluido, faltan ventanas vigentes o hay crédito adicional disponible o activado. Si Claude informa explícitamente 0 % de uso de cinco horas sin fecha de renovación, se admite solo junto con la ventana semanal vigente y sin uso extra. Ningún campo de cuota sustituye la aprobación del aislamiento. Las pruebas automatizadas usan dobles.
+
 ### Verificación de perfiles locales con datos sintéticos
 
 En Windows, `tests/integration/advisor-profiles.test.ts` creó cuatro perfiles temporales para dos proveedores y dos proyectos. Comprobó la separación de directorios de configuración, trabajo, datos y temporales. Las variables señuelo de la aplicación, PostgreSQL y los proveedores no se heredaron. Con ambos adaptadores la preparación denegó instrucciones y configuraciones colocadas en rutas protegidas, y rechazó un enlace de directorio de un perfil a la carpeta de trabajo del otro. El marcador del segundo proyecto permaneció intacto. Estas comprobaciones cubren la preparación local antes de lanzar el proceso. Falta verificar el comportamiento interno de cada proveedor en la suite ISO-01 a ISO-14.
@@ -68,7 +77,7 @@ $informes = foreach ($id in $casos) {
 $acta = [ordered]@{
   kind = 'suite_aislamiento'
   result = 'superada'
-  adapter_version = 'advisor-text-2'
+  adapter_version = 'advisor-text-3'
   scope = 'texto_sin_herramientas'
   provider = $proveedor
   version = $version

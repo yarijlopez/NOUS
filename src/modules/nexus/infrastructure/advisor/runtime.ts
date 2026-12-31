@@ -9,7 +9,8 @@ import { SecretDetector } from '../../../sentinel/public';
 import { makeProfile, type Profile } from './profile';
 import { capture, withCli, cancelled, Failure, requirePolicy } from './transport';
 import { codexArgs, CodexProtocol, isolateSkills } from './codex';
-import { askClaude, checkClaude, claudeArgs, claudeAuth, claudeAuthenticated } from './claude';
+import { askClaude, checkClaude, claudeArgs, claudeAuth, claudeAuthenticated, claudeQuota } from './claude';
+import { usageBlock } from './included-usage';
 import { verifyEvidence, type EvidenceState } from './evidence';
 import { openLogin } from './login';
 
@@ -123,14 +124,21 @@ export async function runAdvisor(
       else await checkClaude(pipe, version);
       const connected = protocol?.authenticated ?? auth;
       status.authentication = connected ? 'correcta' : 'requerida';
-      status.available = allowed && connected;
+      // Consultar el mismo proceso y perfil que recibirá el turno, nunca la
+      // lectura del renderer ni la sesión del cliente de desarrollo.
+      const quota = connected ? await (protocol ? protocol.readQuota() : claudeQuota(pipe)) : undefined;
+      if (quota) status.quota = quota;
+      const budget = usageBlock(quota, Date.now(), provider);
+      status.available = allowed && connected && !budget;
       const method = codex ? 'ChatGPT' : 'Claude Code';
       status.detail =
         (connected ? 'Sesión oficial de ' + method + ' verificada.' : missing) +
-        (allowed ? '' : ' ' + pending);
+        (allowed ? '' : ' ' + pending) +
+        (connected && budget ? ' ' + budget.message : '');
       if (request.type === 'status') return { v: 1, type: 'status', data: status };
       if (!connected) throw new Failure('E-AUTH');
       cancelled(signal);
+      if (budget) throw budget;
       const text = request.data.prompt;
       // El texto confirmado debe coincidir con el enviado. No se altera en silencio una vista previa.
       if (sensitivePrompt(text, filter))

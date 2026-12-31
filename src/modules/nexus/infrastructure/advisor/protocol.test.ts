@@ -79,6 +79,20 @@ function codexTranscript(after: unknown[] = [], conf = protocolConfig()) {
     {
       id: 5,
       result: {
+        rateLimits: {
+          planType: 'plus',
+          primary: {
+            usedPercent: 10,
+            windowDurationMins: 300,
+            resetsAt: Math.floor(Date.now() / 1000) + 3600,
+          },
+          credits: { hasCredits: false, unlimited: false },
+        },
+      },
+    },
+    {
+      id: 6,
+      result: {
         thread: { id: 't', ephemeral: true, turns: [], cwd: profile.cwd, modelProvider: 'openai' },
         approvalPolicy: 'on-request',
         approvalsReviewer: 'user',
@@ -88,7 +102,7 @@ function codexTranscript(after: unknown[] = [], conf = protocolConfig()) {
         modelProvider: 'openai',
       },
     },
-    { id: 6, result: { turn: { id: 'u', status: 'inProgress', items: [], error: null } } },
+    { id: 7, result: { turn: { id: 'u', status: 'inProgress', items: [], error: null } } },
     ...after,
   ]);
 }
@@ -107,6 +121,7 @@ const tokenEvent = {
 async function query(pipe: Pipe) {
   const p = await CodexProtocol.connect(pipe, profile);
   await p.activeSkills(profile.cwd);
+  await p.readQuota();
   return p.ask(profile, 'hola');
 }
 const control = (id: string, obj: unknown) => ({
@@ -186,8 +201,23 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
                     result: { account: connected ? { type: 'chatgpt', email: 'canario-local' } : null },
                   },
                   { id: 4, result: { data: [{ cwd: p.cwd, skills: [], errors: [] }] } },
+                  {
+                    id: 5,
+                    result: {
+                      rateLimits: {
+                        primary: { usedPercent: 93, windowDurationMins: 300, resetsAt: 2100000000 },
+                      },
+                    },
+                  },
                 ])
-              : new Transcript([...preflight]);
+              : new Transcript([
+                  ...preflight,
+                  control('quota', {
+                    subscription_type: 'pro',
+                    rate_limits_available: true,
+                    rate_limits: { five_hour: { utilization: 93, resets_at: null } },
+                  }),
+                ]);
           pipes.push(pipe);
           return work(
             pipe,
@@ -208,7 +238,13 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
       expect(launch).toHaveBeenCalledExactlyOnceWith(p, ctrl.signal);
       expect(result).toMatchObject({
         type: 'status',
-        data: { provider, authentication: 'correcta', isolation: 'pendiente', available: false },
+        data: {
+          provider,
+          authentication: 'correcta',
+          isolation: 'pendiente',
+          available: false,
+          quota: { windows: [{ usedPercent: 93, durationMins: 300 }] },
+        },
       });
       expect(JSON.stringify(result)).not.toContain('canario-local');
       expect(launch).toHaveBeenCalledTimes(1);

@@ -18,6 +18,25 @@ export const AdvisorAskSchema = AdvisorTargetSchema.extend({
     .refine((s) => Boolean(s.trim()) && !s.includes('\0')),
 });
 export type AdvisorAsk = z.infer<typeof AdvisorAskSchema>;
+// RF-CORTEX-015. Marcas de tiempo en milisegundos UTC. Sin datos de cuenta ni saldos monetarios.
+export const AdvisorQuotaSchema = z.strictObject({
+  checkedAt: z.int().positive().max(8640000000000000),
+  windows: z
+    .array(
+      z.strictObject({
+        scope: z.enum(['opus', 'sonnet', 'apps', 'model']).optional(),
+        usedPercent: z.number().min(0).max(100),
+        durationMins: z.int().positive().max(525960).nullable(),
+        resetsAt: z.int().positive().max(8640000000000000).nullable(),
+      }),
+    )
+    .max(12),
+  credits: z.enum(['none', 'available', 'enabled', 'unknown']),
+  extraUsedPercent: z.number().min(0).max(100).optional(),
+  includedPlan: z.boolean().optional(),
+  limited: z.boolean(),
+});
+export type AdvisorQuota = z.infer<typeof AdvisorQuotaSchema>;
 export const AdvisorStatusSchema = z
   .strictObject({
     provider: AdvisorProviderSchema,
@@ -31,6 +50,7 @@ export const AdvisorStatusSchema = z
     available: z.boolean(),
     detail: z.string().max(600),
     isolation: z.enum(['pendiente', 'verificado', 'desconocido']),
+    quota: AdvisorQuotaSchema.optional(),
   })
   .refine(
     (s) =>

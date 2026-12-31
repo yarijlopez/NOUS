@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { AdvisorReply, AdvisorUsage } from '../../../../shared/contracts/advisor/v1';
 import { pathKey } from '../../../sentinel/public';
 import { Failure, requirePolicy, type Pipe } from './transport';
+import { parseClaudeQuota } from './claude-quota';
 
 const base = ['--safe-mode', '--restricted', '--strict-mcp-config', '--setting-sources', ''];
 export const claudeAuth = [...base, 'auth', 'status', '--json'];
@@ -152,6 +153,31 @@ export async function checkClaude(pipe: Pipe, version: string) {
   const mcp = await request(pipe, '2', 'mcp_status');
   requirePolicy(z.object({ mcpServers: empty }).safeParse(mcp).success);
   requirePolicy(settings.safeParse(await request(pipe, '3', 'get_settings')).success);
+}
+
+// La CLI oficial consulta solo los límites. Omitir el análisis de las transcripciones
+// locales es obligatorio. Una versión sin esta operación puede seguir dando diagnóstico.
+export async function claudeQuota(pipe: Pipe) {
+  const request_id = 'quota';
+  await pipe.send({
+    type: 'control_request',
+    request_id,
+    request: { subtype: 'get_usage', skip_behaviors: true },
+  });
+  for (;;) {
+    const data = await pipe.read();
+    if (isHeartbeat(readEnvelope(data))) continue;
+    const unsupported = z.object({
+      type: z.literal('control_response'),
+      response: z.object({
+        request_id: z.literal(request_id),
+        subtype: z.literal('error'),
+        pending_permission_requests: empty.optional(),
+      }),
+    });
+    if (unsupported.safeParse(data).success) return undefined;
+    return parseClaudeQuota(readControl(data, request_id));
+  }
 }
 
 export async function askClaude(pipe: Pipe, prompt: string): Promise<AdvisorReply> {

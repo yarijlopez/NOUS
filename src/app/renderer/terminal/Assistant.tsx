@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ProviderLogin } from '../components/ProviderLogin';
+import { ProviderQuota } from '../views/ProviderQuota';
+import { quotaExpiry, useQuotaClock } from '../views/quota-expiry';
 import type {
   AdvisorProvider,
   AdvisorStatus,
@@ -72,6 +74,7 @@ export function Assistant({
   const [budget, setBudget] = useState(16000);
   const [preview, review] = useState<Preview>();
   const [statuses, setStatuses] = useState<AdvisorStatus[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
   const [reply, answer] = useState<Reply>();
   const [busy, work] = useState('');
   const [stopping, setStopping] = useState<AdvisorProvider[]>([]);
@@ -85,6 +88,7 @@ export function Assistant({
   const color = provider === 'codex' ? 'codex' : 'claude';
   const reset = () => {
     tick.current++;
+    setRefreshing(false);
     report('');
     review(undefined);
     answer(undefined);
@@ -147,6 +151,7 @@ export function Assistant({
     }
   }
   async function send(p: Preview) {
+    let submitted = false;
     setStopping([]);
     setFinished([]);
     sending(true);
@@ -159,15 +164,29 @@ export function Assistant({
         return;
       }
       work('Consultando…');
+      submitted = true;
       const result = await api.submit(p, authorization.value.token);
       if (result.ok) answer(result.value);
       else report(result.error.message);
     } catch {
       report('La consulta se interrumpió. Comprueba el historial antes de repetirla.');
     } finally {
-      tick.current++;
+      const generation = ++tick.current;
       sending(false);
       work('');
+      if (submitted) {
+        setRefreshing(true);
+        const states = await Promise.allSettled(p.providers.map((id) => api.status(projectId, id)));
+        if (generation === tick.current) {
+          const fresh = states.flatMap((s) =>
+            s.status === 'fulfilled' && s.value.ok ? [s.value.value] : [],
+          );
+          setStatuses(fresh);
+          setRefreshing(false);
+          if (fresh.length !== p.providers.length)
+            report((e) => [e, t('cuota.fallo')].filter(Boolean).join(' '));
+        }
+      }
     }
   }
   async function cancel(provider?: AdvisorProvider) {
@@ -190,9 +209,13 @@ export function Assistant({
       }
     }
   }
+  const quotaNow = useQuotaClock(statuses.map((s) => s.quota));
+  const needsRefresh = statuses.some((s) => s.available && quotaExpiry(s.quota, quotaNow).previous);
   if (!show) return null;
   const enabled =
     preview &&
+    !refreshing &&
+    !needsRefresh &&
     !preview.estimate.blocked &&
     statuses.length === preview.providers.length &&
     statuses.every((s) => s.available);
@@ -442,29 +465,31 @@ export function Assistant({
             </div>
             {!reply && (
               <>
-                {statuses.map((s) => (
-                  <div className="connection" key={s.provider}>
-                    <b>
-                      {agentName(s.provider)} {s.version}
-                    </b>
-                    <p>{s.detail}</p>
-                    <ProviderLogin
-                      projectId={projectId}
-                      profile={s}
-                      disabled={!!busy}
-                      onBusy={(active) => {
-                        work(active ? t('perfiles.espera') : '');
-                        sending(active);
-                      }}
-                      onError={report}
-                      onResult={(state) =>
-                        setStatuses((existing) =>
-                          existing.map((p) => (p.provider === state.provider ? state : p)),
-                        )
-                      }
-                    />
-                  </div>
-                ))}
+                {!refreshing &&
+                  statuses.map((s) => (
+                    <div className="connection" key={s.provider} data-provider={s.provider}>
+                      <b>
+                        {agentName(s.provider)} {s.version}
+                      </b>
+                      <p>{s.detail}</p>
+                      {s.authentication === 'correcta' && <ProviderQuota quota={s.quota} compact />}
+                      <ProviderLogin
+                        projectId={projectId}
+                        profile={s}
+                        disabled={!!busy}
+                        onBusy={(active) => {
+                          work(active ? t('perfiles.espera') : '');
+                          sending(active);
+                        }}
+                        onError={report}
+                        onResult={(state) =>
+                          setStatuses((existing) =>
+                            existing.map((p) => (p.provider === state.provider ? state : p)),
+                          )
+                        }
+                      />
+                    </div>
+                  ))}
                 {tip && !enabled && (
                   <div className="connection">
                     <b>Ayuda local · sin IA</b>
@@ -501,19 +526,38 @@ export function Assistant({
                     <button className="enlace" disabled={!!busy} onClick={reset}>
                       Editar
                     </button>
-                    <button
-                      className="ai-primary"
-                      disabled={!!busy || !enabled}
-                      onClick={() => void send(preview)}
-                    >
-                      Confirmar envío
-                    </button>
+                    {needsRefresh ? (
+                      <button
+                        type="button"
+                        className="ai-primary"
+                        disabled={!!busy || refreshing}
+                        onClick={() => void prepare()}
+                      >
+                        {t('cuota.recomprobar')}
+                      </button>
+                    ) : (
+                      <button
+                        className="ai-primary"
+                        disabled={!!busy || !enabled}
+                        onClick={() => void send(preview)}
+                      >
+                        Confirmar envío
+                      </button>
+                    )}
                   </div>
                 )}
               </>
             )}
             {reply && (
               <>
+                {!refreshing &&
+                  statuses.map((s) => (
+                    <div className="connection" key={s.provider} data-provider={s.provider}>
+                      <b>{agentName(s.provider)}</b>
+                      {!s.quota && <p role="status">{s.detail || t('cuota.fallo')}</p>}
+                      <ProviderQuota quota={s.quota} compact />
+                    </div>
+                  ))}
                 {preview.mode === 'comparar' ? (
                   <Comparison steps={reply.steps} reviewPatch={reviewPatch} />
                 ) : (
@@ -537,6 +581,11 @@ export function Assistant({
               </>
             )}
           </div>
+        )}
+        {refreshing && (
+          <p role="status" className="dim">
+            {t('cuota.actualizando')}
+          </p>
         )}
         {busy && (
           <p role="status" className="dim">

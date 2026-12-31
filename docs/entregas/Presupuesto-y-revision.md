@@ -26,6 +26,22 @@ La vista previa incluye la estimación del plan con las instrucciones de cada tu
 
 El registro diario separa mediciones, estimaciones y reservas. Si el proceso pierde una respuesta, mantiene la reserva hasta el fin del día. El turno pertenece al día UTC del envío. Los intercambios, revisiones y síntesis se desglosan sin sumarlos dos veces. El registro se conserva en la configuración del proyecto y es independiente de las últimas 50 consultas. El cambio de día no recupera llamadas anteriores al despliegue, ni proporciona una serie histórica diaria. El futuro libro de consumo de Memory deberá cubrir esa persistencia a largo plazo.
 
+### Avisos sobre la cuota de la suscripción
+
+En **Agentes**, pulsa **Comprobar conexión** para ver las ventanas que informa cada proveedor, la fecha de lectura y la próxima renovación en hora local, cuando se conoce. La vista previa de **Nueva tarea** y la terminal también muestran la cuota y vuelven a solicitarla después de cada envío. El contador del proveedor puede incluir actividad de otras aplicaciones. El presupuesto diario del proyecto solo cuenta la actividad de NOUS.
+
+| Cuota restante en una ventana | Aviso |
+| --- | --- |
+| Hasta el 20 % | Cuota baja |
+| Hasta el 10 % | Cuota crítica |
+| 0 % | Cuota agotada |
+
+Cada intervalo se evalúa por separado. El crédito adicional se indica aparte. En Claude, si se informa el consumo del límite mensual adicional, se aplican los mismos umbrales a ese límite. Una señal de disponibilidad de créditos no informa de su cantidad. Los avisos se muestran dentro de NOUS al actualizar los datos. Tras 15 minutos o al vencer la ventana hay que renovar la lectura. **Sin datos** significa que se desconoce el consumo.
+
+Después de verificar las sesiones puedes activar la actualización cada diez minutos en **Agentes**. Solo consulta los perfiles conectados. Se omite cuando la ventana está oculta o hay un diálogo abierto. Se desactiva al salir de la vista, cambiar de proyecto o cerrar NOUS.
+
+Al enviar, el auxiliar vuelve a consultar la cuota del perfil. RN-033 mantiene en pausa los casos de cuota agotada, datos insuficientes, pago por uso o posible uso extra. Esta verificación no modifica la facturación del proveedor y no puede impedir que otra aplicación utilice la misma cuenta. Los requisitos de aislamiento de RF-NEXUS-020 siguen vigentes. Más detalles en la [bitácora del canal de texto](../poc/PoC-04-05-advisor.md).
+
 ### Desglose de consultas
 
 En Historial, al desplegar una consulta se muestran los tokens de entrada, salida, caché leída, caché escrita y razonamiento por turno, agente y fase. Se suman entrada y salida una sola vez. El trabajo auxiliar ya está incluido. Cada guion indica una categoría sin dato, también en consultas guardadas antes de esta versión. El cero indica una medición explícita. Una consulta con algún turno sin confirmar o sin ambos contadores principales carece de total medido. La estimación local se presenta por separado.

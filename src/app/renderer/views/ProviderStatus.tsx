@@ -1,35 +1,59 @@
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import type { AdvisorProvider, AdvisorStatus } from '../../../shared/contracts/ipc/consultations';
 import { ProviderLogin } from '../components/ProviderLogin';
 import { Panel, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t } from '../i18n/es';
+import { QuotaReading } from './ProviderQuota';
+import { quotaExpiry, useQuotaClock } from './quota-expiry';
 
 const providers: AdvisorProvider[] = ['codex', 'claude-code'];
 
 export function ProviderStatus({ projectId }: { projectId: string }) {
   const [profiles, display] = useState<AdvisorStatus[]>([]);
+  const now = useQuotaClock(profiles.map((profile) => profile.quota));
   const [checking, check] = useState(false);
   const [connecting, connect] = useState(false);
   const [problem, report] = useState('');
-  async function refresh() {
+  const [monitor, setMonitor] = useState(false);
+  const connected = profiles.filter((s) => s.authentication === 'correcta').map((s) => s.provider);
+  async function refresh(targets = providers) {
     check(true);
     report('');
-    display([]);
     try {
-      const result = await Promise.all(providers.map((p) => window.nous.consult.status(projectId, p)));
-      const states: AdvisorStatus[] = [];
+      const result = await Promise.all(targets.map((p) => window.nous.consult.status(projectId, p)));
+      const states = profiles.filter((s) => !targets.includes(s.provider));
       for (const s of result) {
         if (s.ok) states.push(s.value);
         else report(s.error.message);
       }
       display(states);
+      if (!states.some((s) => s.authentication === 'correcta')) setMonitor(false);
     } catch {
       report(t('perfiles.fallo'));
+      display([]);
+      setMonitor(false);
     } finally {
       check(false);
     }
   }
+  const checkUsage = useEffectEvent(() => {
+    if (
+      monitor &&
+      !checking &&
+      !connecting &&
+      connected.length &&
+      !document.hidden &&
+      !document.querySelector('dialog[open], [aria-modal="true"]')
+    )
+      void refresh(connected);
+  });
+  // Optativo y limitado a esta vista y proyecto. No inicia sesiones ni envía mensajes.
+  useEffect(() => {
+    if (!monitor || checking || connecting) return;
+    const timer = setInterval(checkUsage, 10 * 60_000);
+    return () => clearInterval(timer);
+  }, [monitor, checking, connecting, projectId]);
   return (
     <Panel
       title={t('perfiles.titulo')}
@@ -45,6 +69,12 @@ export function ProviderStatus({ projectId }: { projectId: string }) {
       }
     >
       <p className="text-md text-muted">{t('perfiles.intro')}</p>
+      {connected.length > 0 && (
+        <label className="mt-2 flex items-center gap-2 text-sm text-muted">
+          <input type="checkbox" checked={monitor} onChange={(e) => setMonitor(e.target.checked)} />
+          {t('cuota.monitor')}
+        </label>
+      )}
       {problem && (
         <p role="alert" className="mt-3 text-danger">
           {problem}
@@ -57,11 +87,18 @@ export function ProviderStatus({ projectId }: { projectId: string }) {
       >
         {providers.map((id) => {
           const profile = profiles.find((p) => p.provider === id);
+          const reading = quotaExpiry(profile?.quota, now);
+          const recheck = profile?.available && reading.previous;
           const name = id === 'codex' ? 'Codex' : 'Claude Code';
           const session = profile?.authentication;
           const isolation = profile?.isolation;
           return (
-            <section key={id} aria-label={name} className="rounded-[14px] border border-line p-4">
+            <section
+              key={id}
+              data-provider={id}
+              aria-label={name}
+              className="min-w-0 rounded-[14px] border border-line p-4"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3
                   className={
@@ -74,10 +111,12 @@ export function ProviderStatus({ projectId }: { projectId: string }) {
                     <span className="font-mono text-sm text-muted">{profile.version}</span>
                   )}
                 </h3>
-                <Pill variant={profile ? (profile.available ? 'good' : 'waiting') : 'neutral'}>
-                  {profile
-                    ? t(profile.available ? 'perfiles.disponible' : 'perfiles.bloqueado')
-                    : t(checking ? 'perfiles.espera' : 'perfiles.inicial')}
+                <Pill variant={!profile ? 'neutral' : profile.available && !recheck ? 'good' : 'waiting'}>
+                  {!profile
+                    ? t(checking ? 'perfiles.espera' : 'perfiles.inicial')
+                    : recheck
+                      ? t('cuota.recomprobar')
+                      : t(profile.available ? 'perfiles.disponible' : 'perfiles.bloqueado')}
                 </Pill>
               </div>
               <dl className="mt-4 grid gap-2 text-sm">
@@ -110,7 +149,10 @@ export function ProviderStatus({ projectId }: { projectId: string }) {
               </dl>
               {profile && (
                 <>
-                  <p className="mt-3 border-t border-line pt-3 text-sm text-muted">{profile.detail}</p>
+                  <QuotaReading reading={reading} />
+                  {!recheck && (
+                    <p className="mt-3 border-t border-line pt-3 text-sm text-muted">{profile.detail}</p>
+                  )}
                   <ProviderLogin
                     projectId={projectId}
                     profile={profile}

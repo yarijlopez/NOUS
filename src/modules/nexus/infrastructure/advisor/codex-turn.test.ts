@@ -1,5 +1,5 @@
 // Transcripciones sintéticas del contrato estable de Codex App Server 0.174.0.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { codexArgs, CodexProtocol } from './codex';
 import type { Profile } from './profile';
 import { Failure, type Pipe } from './transport';
@@ -46,6 +46,16 @@ const preflight = [
   },
   { id: 3, result: { account: { type: 'chatgpt' } } },
   { id: 4, result: { data: [{ cwd: profile.cwd, skills: [], errors: [] }] } },
+  {
+    id: 5,
+    result: {
+      rateLimits: {
+        planType: 'plus',
+        primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 },
+        credits: { hasCredits: false, unlimited: false },
+      },
+    },
+  },
 ];
 const policy = {
   approvalPolicy: 'on-request',
@@ -60,9 +70,9 @@ const settings = {
   instructionSources: [],
   sandbox: { type: 'readOnly', networkAccess: false },
 };
-const session = { id: 5, result: settings };
+const session = { id: 6, result: settings };
 const turn = { id: 'b', status: 'inProgress', items: [], error: null };
-const started = { id: 6, result: { turn } };
+const started = { id: 7, result: { turn } };
 const ids = { threadId: 'a', turnId: 'b' };
 const answer = {
   method: 'item/completed',
@@ -74,7 +84,7 @@ const end = (status: string, items: unknown[] = []) => ({
 });
 const done = end('completed');
 const cancelled = end('interrupted');
-const ack = { id: 7, result: {} };
+const ack = { id: 8, result: {} };
 const prompt = 'pregunta de prueba';
 
 function fixture(events: unknown[], pre: unknown[] = preflight) {
@@ -89,21 +99,63 @@ function fixture(events: unknown[], pre: unknown[] = preflight) {
     async read() {
       if (!frames.length) throw new Failure('E-PROVIDER');
       if (cancel) reading.resolve(undefined);
-      return frames.shift();
+      const frame = frames.shift();
+      return typeof frame === 'function' ? frame() : frame;
     },
     onCancel(handler) {
       cancel = handler;
     },
   };
-  const ask = async () => {
+  const ask = async (checkQuota = true) => {
     const client = await CodexProtocol.connect(pipe, profile);
     await client.activeSkills(profile.cwd);
+    if (checkQuota) await client.readQuota();
     return client.ask(profile, prompt);
   };
   return { ask, sent, reading: reading.promise, cancel: () => cancel?.() };
 }
 
 describe('Hilo de texto de Codex', () => {
+  it('[RF-CORTEX-015] exige una lectura de cuota incluso al invocar ask directamente', async () => {
+    const f = fixture([session, started, answer, done]);
+    await expect(f.ask(false)).rejects.toMatchObject({ code: 'E-CONFIG' });
+    expect(JSON.stringify(f.sent)).not.toMatch(/thread\/start|turn\/start/);
+  });
+  it.each([
+    {
+      method: 'account/updated',
+      params: { authMode: 'chatgpt', planType: 'self_serve_business_usage_based' },
+    },
+    { method: 'account/updated', params: { authMode: 'chatgpt' } },
+    {
+      method: 'account/rateLimits/updated',
+      params: { rateLimits: { limitId: 'codex', primary: { usedPercent: 100 } } },
+    },
+  ])('[RF-CORTEX-015] invalida la cuota ante $method mientras se crea el hilo %#', async (event) => {
+    const f = fixture([event, session, started, answer, done]);
+    await expect(f.ask()).rejects.toMatchObject({ code: 'E-CONFIG' });
+    expect(f.sent.at(-1)).toMatchObject({ id: 6, method: 'thread/start' });
+    expect(JSON.stringify(f.sent)).not.toContain(prompt);
+  });
+  it('[RF-CORTEX-015] vuelve a comprobar la vigencia al completar thread/start', async () => {
+    vi.useFakeTimers();
+    try {
+      const f = fixture([
+        () => {
+          vi.advanceTimersByTime(900000);
+          return session;
+        },
+        started,
+        answer,
+        done,
+      ]);
+      await expect(f.ask()).rejects.toMatchObject({ code: 'E-CONFIG' });
+      expect(f.sent.at(-1)).toMatchObject({ method: 'thread/start' });
+      expect(JSON.stringify(f.sent)).not.toContain(prompt);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it.each([
     { sandbox: { type: 'readOnly' } },
     { sandbox: { type: 'readOnly', networkAccess: true } },
@@ -114,7 +166,7 @@ describe('Hilo de texto de Codex', () => {
     { thread: { ...thread, cwd: 'C:\\otro' } },
     { thread: { ...thread, turns: [turn] } },
   ])('[RF-NEXUS-009] bloquea el texto si el hilo no acredita la política %#', async (patch) => {
-    const f = fixture([{ id: 5, result: { ...settings, ...patch } }, started, answer, done]);
+    const f = fixture([{ id: 6, result: { ...settings, ...patch } }, started, answer, done]);
     await expect(f.ask()).rejects.toMatchObject({ code: 'E-CONFIG' });
     expect(JSON.stringify(f.sent)).not.toContain(prompt);
   });
@@ -128,7 +180,6 @@ describe('Hilo de texto de Codex', () => {
   );
   it('[RF-NEXUS-010] acepta notificaciones administrativas y de inicio adelantadas del mismo hilo', async () => {
     const f = fixture([
-      { method: 'account/updated', params: { authMode: 'chatgpt' } },
       { method: 'remoteControl/status/changed', params: { status: 'disabled' } },
       { method: 'thread/started', params: { thread } },
       session,
@@ -197,8 +248,8 @@ describe('Interrupción con el turno de Codex aún en curso', () => {
     { events: [cancelled], code: 'E-PROVIDER' },
     { events: [ack], code: 'E-PROVIDER' },
     { events: [ack, ack, cancelled], code: 'E-PROVIDER' },
-    { events: [{ id: 8, result: {} }, cancelled], code: 'E-PROVIDER' },
-    { events: [{ id: 7, result: { unexpected: true } }, cancelled], code: 'E-PROVIDER' },
+    { events: [{ id: 9, result: {} }, cancelled], code: 'E-PROVIDER' },
+    { events: [{ id: 8, result: { unexpected: true } }, cancelled], code: 'E-PROVIDER' },
     { events: [ack, answer, done], code: 'E-PROVIDER' },
     { events: [ack, { ...cancelled, params: { ...cancelled.params, threadId: 'otro' } }], code: 'E-CONFIG' },
   ])('[RF-SENTINEL-021] exige acuse y cierre del mismo turno %#', async ({ events, code }) => {
@@ -209,8 +260,8 @@ describe('Interrupción con el turno de Codex aún en curso', () => {
     await f.cancel();
     await f.cancel();
     expect(f.sent.slice(-2)).toEqual([
-      expect.objectContaining({ id: 6, method: 'turn/start' }),
-      { id: 7, method: 'turn/interrupt', params: ids },
+      expect.objectContaining({ id: 7, method: 'turn/start' }),
+      { id: 8, method: 'turn/interrupt', params: ids },
     ]);
     pending.resolve(events[0]);
     await expect(result).rejects.toMatchObject({ code });
