@@ -12,6 +12,7 @@ import type { AdvisorHost } from '../hosts/advisor-host';
 import type { Runtime } from '../runtime';
 import type { ProjectGate } from '../services/project-gate';
 import type { IpcGateway } from './gateway';
+import { bindAdvisorWindow } from './advisor-lifetime';
 
 const loginAction: SensitiveAction<AdvisorTarget & { name: string }> = {
   id: 'agente.acceso',
@@ -28,6 +29,7 @@ const loginAction: SensitiveAction<AdvisorTarget & { name: string }> = {
 
 export interface ActiveOperation {
   login?: AdvisorTarget['provider'];
+  noteId?: string | undefined;
   controller: AbortController;
   windowId: number;
   frame: string;
@@ -80,10 +82,7 @@ export function registerProviderLogin(
       };
       const controller = new AbortController();
       const done = Promise.withResolvers<undefined>();
-      const cancel = () => controller.abort();
-      owner.once('destroyed', cancel);
-      owner.once('did-start-loading', cancel);
-      owner.once('render-process-gone', cancel);
+      const releaseWindow = bindAdvisorWindow(owner, controller);
       running.set(projectId, {
         login: provider,
         controller,
@@ -126,9 +125,7 @@ export function registerProviderLogin(
           return fail('E-CONFLICT', 'Acceso cancelado. Vuelve a comprobar la sesión.', correlationId);
         return valid() ? ok(state) : conflict();
       } finally {
-        owner.off('destroyed', cancel);
-        owner.off('did-start-loading', cancel);
-        owner.off('render-process-gone', cancel);
+        releaseWindow();
         running.delete(projectId);
         done.resolve(undefined);
       }

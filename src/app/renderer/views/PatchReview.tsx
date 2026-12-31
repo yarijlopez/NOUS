@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import type { PatchHunk, PatchPreview } from '../../../shared/contracts/ipc/patch-review';
 import { Icon } from '../components/Icon';
 import { Panel, Pill } from '../components/ui';
+import { PatchCopies } from './PatchCopies';
 
 import { patchReviewText as TEXT } from '../i18n/patch-review';
 
@@ -467,6 +468,26 @@ function Review({ projectId, initialText = '', onClose }: Props) {
             )}
           </>
         )}
+        <PatchCopies
+          projectId={projectId}
+          visible={!preview || Boolean(receipt && preview.reference?.worktree)}
+          input={
+            receipt && preview?.reference?.worktree
+              ? {
+                  projectId,
+                  text,
+                  selected: accepted,
+                  reference: { ...preview.reference, worktree: true },
+                }
+              : undefined
+          }
+          setBusy={setBusy}
+          report={report}
+          reset={() => {
+            restart();
+            show(undefined);
+          }}
+        />
       </fieldset>
       {error && (
         <p role="alert" className="mt-3 flex items-start gap-2 text-md text-danger">

@@ -67,6 +67,7 @@ export function planEstimate(s: BudgetState, request: ConsultationRequest): Plan
     const prompt = assemblePrompt({
       question: request.question,
       selection: request.selection ?? '',
+      noteBody: request.noteBody ?? '',
       instruction: turn.instruction,
       contributions: [],
     });

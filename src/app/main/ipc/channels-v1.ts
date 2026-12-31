@@ -54,12 +54,14 @@ import {
 import { ProjectNotesService } from '../services/project-notes';
 import {
   notesQuerySchema,
+  noteChoicesSchema,
   noteCommandSchema,
   notesPageSchema,
   noteSchema,
 } from '../../../shared/contracts/ipc/notes';
 import { registerConsultations } from './consultations';
 import { registerTerminal } from './terminal';
+import { registerPatchCopies } from './patch-copy';
 import { ProjectGate } from '../services/project-gate';
 import type { IpcGateway } from './gateway';
 
@@ -99,6 +101,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
 
   const patches = new PatchReviewService(detector);
   const base = new PatchBase(detector);
+  registerPatchCopies(gateway, rt, exclusive, detector, base, patches);
   const prompt = createNativeConfirmationPrompt();
   gateway.register({
     channel: IpcChannel.patchPreview,
@@ -135,7 +138,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
               detail:
                 root +
                 (input.verifyWorktree
-                  ? '\n\nNOUS consultará las exclusiones del repositorio y leerá los archivos indicados en Git y en tu carpeta ahora y al preparar la selección durante los próximos 10 minutos. No modificará archivos ni enviará el contenido a la IA.\n\n'
+                  ? '\n\nNOUS comprobará el índice, las operaciones Git pendientes y las exclusiones. Leerá los archivos en Git y en tu carpeta ahora, al preparar la selección y al solicitar copias durante los próximos 10 minutos. El proyecto no cambiará. Guardar una copia externa exige otra confirmación. No se enviará el contenido a la IA.\n\n'
                   : '\n\nNOUS leerá la versión guardada en Git ahora y al preparar la selección durante los próximos 10 minutos. No se leerán cambios sin confirmar ni se enviará contenido a la IA.\n\n') +
                 paths.join('\n'),
             }),
@@ -194,6 +197,19 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
       }),
   });
   gateway.register({
+    channel: IpcChannel.notesChoices,
+    kind: 'consulta',
+    input: ProjectIdInput,
+    output: noteChoicesSchema,
+    maxPerSecond: 8,
+    handle: ({ projectId }, { correlationId }) =>
+      exclusive(correlationId, async (c) => {
+        if ((await c.preferences.activeProject()) !== projectId || !(await c.projects.get(projectId)))
+          return fail('E-CONFLICT', 'Selecciona el proyecto para consultar su memoria.', correlationId);
+        return new ProjectNotesService(c.memory.settings, detector).choices(projectId, correlationId);
+      }),
+  });
+  gateway.register({
     channel: IpcChannel.notesList,
     kind: 'consulta',
     input: notesQuerySchema,
@@ -216,6 +232,12 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
       exclusive(correlationId, async (c) => {
         if ((await c.preferences.activeProject()) !== input.projectId)
           return fail('E-VALIDATION', 'Selecciona el proyecto para actualizar su memoria.', correlationId);
+        if ('id' in input && advisor.usesNote(input.projectId, input.id))
+          return fail(
+            'E-CONFLICT',
+            'Espera a que termine la consulta que usa esta nota o cancélala.',
+            correlationId,
+          );
         const result = await new ProjectNotesService(c.memory.settings, detector).change(
           input,
           correlationId,

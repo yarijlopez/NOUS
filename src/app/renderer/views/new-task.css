@@ -70,6 +70,13 @@
   color: var(--color-ink);
   padding: 7px;
 }
+.new-task .config-consulta .task-note {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.new-task .config-consulta .task-note select {
+  text-overflow: ellipsis;
+}
 .new-task .config-consulta p {
   grid-column: 1/-1;
   color: var(--color-muted);

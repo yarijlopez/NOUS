@@ -2,6 +2,7 @@
 // Nunca expone ipcRenderer ni un invoke genérico. Los eventos llegan por un MessagePort dedicado que main entrega
 // una sola vez; el renderer solo recibe lotes ya validados por main, nunca el puerto.
 import { terminal } from './terminal';
+import type { CopyAuthorization } from '../../shared/contracts/ipc/patch-review';
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import {
   EVENTS_PORT_CHANNEL,
@@ -48,12 +49,20 @@ const api = deepFreeze<NousApi>({
   patchReview: {
     preview: (input) => invoke(IpcChannel.patchPreview, input),
     exportSelection: (input) => invoke(IpcChannel.patchExport, input),
+    applyCopy: async (input) => {
+      const issued: CopyAuthorization = await invoke(IpcChannel.patchCopyConfirm, input);
+      if (!issued.ok) return issued;
+      return invoke(IpcChannel.patchCopyApply, { input, ...issued.value });
+    },
+    checkCopy: (projectId) => invoke(IpcChannel.patchCopyCheck, { projectId }),
+    latestCopy: (projectId) => invoke(IpcChannel.patchCopyLatest, { projectId }),
   },
   budget: {
     get: (projectId) => invoke(IpcChannel.budgetGet, { projectId }),
     set: (input) => invoke(IpcChannel.budgetSet, input),
   },
   notes: {
+    choices: (projectId) => invoke(IpcChannel.notesChoices, { projectId }),
     list: (input) => invoke(IpcChannel.notesList, input),
     change: (input) => invoke(IpcChannel.notesChange, input),
   },

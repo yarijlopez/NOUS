@@ -15,6 +15,7 @@ export const consultationSchema = z.object({
   providers: z.array(providerSchema).readonly(),
   question: z.string().min(1).max(32_000),
   selection: z.string().max(32_000).optional(),
+  noteBody: z.string().min(1).max(800).optional(),
   synthesizer: providerSchema.optional(),
   allowSharing: z.boolean().optional(),
   budgetTokens: z.number().int().positive().optional(),

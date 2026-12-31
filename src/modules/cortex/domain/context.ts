@@ -52,6 +52,7 @@ export interface PromptContext {
   readonly instruction: string;
   readonly question: string;
   readonly selection: string;
+  readonly noteBody?: string;
   readonly contributions: readonly Contribution[];
 }
 
@@ -81,6 +82,7 @@ export function assemblePrompt(context: PromptContext): string {
     pregunta: context.question,
     datos_no_confiables: {
       ...(context.selection ? { seleccion_terminal: context.selection } : {}),
+      ...(context.noteBody ? { nota_del_proyecto: context.noteBody } : {}),
       ...(context.contributions.length ? { aportaciones: excerpts(context.contributions) } : {}),
     },
   };

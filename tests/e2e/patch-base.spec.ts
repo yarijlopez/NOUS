@@ -1,7 +1,18 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync, linkSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  linkSync,
+  unlinkSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta la selección al cambiar de commit', async () => {
@@ -151,6 +162,25 @@ test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta 
     await review.click();
     await failed();
     unlinkSync(link);
+    // RF-PROJ-008. El disco coincide con HEAD pero el índice contiene trabajo de la usuaria.
+    writeFileSync(file, local);
+    git('add', '--', 'src/total.ts');
+    const staged = git('rev-parse', ':src/total.ts');
+    expect(staged).not.toBe(blob);
+    writeFileSync(file, crlf);
+    await review.click();
+    await failed();
+    expect(git('rev-parse', ':src/total.ts')).toBe(staged);
+    expect(readFileSync(file, 'utf8')).toBe(crlf);
+    git('restore', '--staged', '--', 'src/total.ts');
+    const merging = join(root, '.git', 'MERGE_HEAD');
+    writeFileSync(merging, head + '\n', { flag: 'wx' });
+    try {
+      await review.click();
+      await failed();
+    } finally {
+      unlinkSync(merging);
+    }
     const nextHead = git('rev-parse', 'HEAD');
     await review.click();
     await expect(modal.getByText('Copia local cotejada con HEAD · ' + nextHead.slice(0, 12))).toBeVisible();
@@ -170,6 +200,60 @@ test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta 
     await expect(field).toHaveValue(text);
     expect(git('rev-parse', 'HEAD')).toBe(nextHead);
     expect(readFileSync(file, 'utf8')).toBe(before);
+
+    // RF-CORE-012. Dos diálogos nativos independientes para elegir el destino y autorizar la copia.
+    const temp = realpathSync.native(tmpdir());
+    const destination = mkdtempSync(join(temp, 'nous-salida-'));
+    const disposeDestination = () => {
+      if (dirname(destination) !== temp || !basename(destination).startsWith('nous-salida-'))
+        throw Error('Directorio temporal inesperado.');
+      rmSync(destination, { recursive: true, force: true });
+    };
+    try {
+      await review.click();
+      await modal.getByRole('button', { name: 'Aceptar bloque 1' }).click();
+      await prepare.click();
+      const apply = modal.getByRole('button', { name: 'Aplicar a una copia' });
+      await expect(apply).toBeEnabled();
+      await app.evaluate(({ dialog }, dir) => {
+        dialog.showOpenDialog = (() =>
+          Promise.resolve({ canceled: false, filePaths: [dir] })) as typeof dialog.showOpenDialog;
+        let first = true;
+        dialog.showMessageBox = ((_parent: unknown, options: { title: string; detail: string }) => {
+          const expected =
+            options.title === 'Aplicar selección a una copia' &&
+            options.detail.includes(dir) &&
+            options.detail.includes('src/total.ts · bloques 1') &&
+            options.detail.includes('SHA-256');
+          const response = !first && expected ? 1 : 0;
+          first = false;
+          return Promise.resolve({ response, checkboxChecked: false });
+        }) as unknown as typeof dialog.showMessageBox;
+      }, destination);
+      await apply.click();
+      await expect(modal.getByRole('alert')).toContainText('no se confirmó');
+      expect(readdirSync(destination)).toEqual([]);
+      await apply.click();
+      await expect(modal.getByText('Copia verificada', { exact: true })).toBeVisible({ timeout: 20000 });
+      const [name] = readdirSync(destination);
+      if (!name || !/^NOUS-[0-9a-f-]{36}$/.test(name)) throw Error('Falta la carpeta de salida.');
+      const copy = join(destination, name, 'despues-1.txt');
+      expect(readFileSync(copy, 'utf8')).toBe(before.replace('a + b);', 'a + b, 0);'));
+      expect(readFileSync(join(destination, name, 'antes-1.txt'), 'utf8')).toBe(before);
+      await modal.getByText('Archivos y huella del parche').click();
+      await page.screenshot({ path: join(captures, 'copia-verificada.png') });
+      await modal.getByRole('button', { name: 'Cerrar revisión' }).click();
+      writeFileSync(copy, 'Modificación externa');
+      await page.getByRole('button', { name: 'Revisar parche', exact: true }).click();
+      await modal.getByRole('button', { name: 'Comprobar copia' }).click();
+      await expect(modal.getByText('Copia alterada o inaccesible', { exact: true })).toBeVisible();
+      await expect(modal.getByText(/Modificados o inaccesibles/)).toContainText('despues-1.txt');
+      expect(readFileSync(copy, 'utf8')).toBe('Modificación externa');
+      expect(readFileSync(file, 'utf8')).toBe(before);
+      expect(git('rev-parse', 'HEAD')).toBe(nextHead);
+    } finally {
+      disposeDestination();
+    }
   } finally {
     await cleanupAll([() => app.close(), () => run.dispose()]);
   }

@@ -6,6 +6,7 @@ import type { ConsultationDeps } from '../../../modules/core/public';
 import type { SettingRecord, SettingsRepository } from '../../../modules/memory/public';
 import { budgetSchema } from '../../../shared/contracts/ipc/project-budget';
 import { historySchema } from '../../../shared/contracts/ipc/consultations';
+import type { ConsultationNote } from '../../../shared/contracts/ipc/notes';
 
 const projectId = 'c6611849-d53c-4fa3-9ef7-bccef0d44eb3';
 const day = new Date('2026-12-31T23:59:59Z');
@@ -25,6 +26,7 @@ async function fixture(
     send?: ConsultationDeps['ask'];
     afterWrite?: (n: number) => void;
     clock?: () => Date;
+    note?: ConsultationNote;
   } = {},
 ) {
   const rows = new Map<string, SettingRecord>();
@@ -41,7 +43,7 @@ async function fixture(
   const journal = await openJournal(
     { getForProject: async () => [], setProjectBatch },
     initialBudget(projectId, day),
-    request,
+    { ...request, note: opts.note },
     send,
     opts.clock ?? (() => day),
   );
@@ -52,6 +54,23 @@ async function fixture(
   return { journal, send, snapshot, rows, writes: () => n };
 }
 describe('Diario por proyecto', () => {
+  it('[RF-SENTINEL-017] conserva la referencia a la nota sin copiar su texto ni su título', async () => {
+    const ref = { id: '3075291a-1a48-4b89-ad31-d64dc4f135f0', version: 4 };
+    const note = {
+      ...ref,
+      title: 'Decisión interna',
+      body: 'Contenido privado',
+      validUntil: null,
+      kind: 'decision' as const,
+    };
+    const f = await fixture({ note });
+    await f.journal.ask({ ...input, prompt: note.body });
+    await f.journal.finish(summary);
+    expect(f.snapshot().entry?.note).toEqual(ref);
+    const persisted = JSON.stringify([...f.rows.values()]);
+    expect(persisted).not.toContain(note.body);
+    expect(persisted).not.toContain(note.title);
+  });
   it('[RF-MEMORY-002] una reserva fallida impide el envío y el cierre no sobrescribe la base', async () => {
     const f = await fixture({ failAt: 1 });
     expect(await f.journal.ask(input)).toMatchObject({ ok: false, code: 'E-DB', notSent: true });

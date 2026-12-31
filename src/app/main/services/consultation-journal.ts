@@ -25,7 +25,7 @@ export async function loadHistory(store: Pick<Store, 'getForProject'>, projectId
 export async function openJournal(
   store: Store,
   initial: BudgetState,
-  preview: Pick<Preview, 'projectId' | 'mode' | 'providers'>,
+  preview: Pick<Preview, 'projectId' | 'mode' | 'providers' | 'note'>,
   send: Ask,
   clock: () => Date = () => new Date(),
 ) {
@@ -39,6 +39,7 @@ export async function openJournal(
     at: clock().toISOString(),
     mode: preview.mode,
     providers: [...preview.providers],
+    ...(preview.note ? { note: { id: preview.note.id, version: preview.note.version } } : {}),
     usage: UNKNOWN_USAGE,
     estimatedTokens: 0,
     message: 'Sin confirmar',

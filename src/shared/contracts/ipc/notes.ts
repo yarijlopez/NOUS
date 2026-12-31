@@ -27,6 +27,18 @@ const content = z.strictObject({
   alternatives: text(300),
   validUntil: z.iso.date().nullable(),
 });
+// Solo el selector de Nueva tarea. El borrador referencia una versión, nunca aporta su texto.
+export const noteRefSchema = z.strictObject({ id: z.uuid(), version });
+const choice = noteRefSchema.extend({
+  kind,
+  title: content.shape.title,
+  validUntil: content.shape.validUntil,
+});
+export const noteChoicesSchema = z.array(choice).max(NOTES_LIMIT);
+export const consultationNoteSchema = choice.extend({ body: content.shape.body });
+export type NoteRef = z.infer<typeof noteRefSchema>;
+export type NoteChoice = z.infer<typeof choice>;
+export type ConsultationNote = z.infer<typeof consultationNoteSchema>;
 export const sourceSchema = z.strictObject({
   id: z.uuid(),
   at: z.iso.datetime(),
@@ -90,6 +102,7 @@ export type ProjectNote = z.infer<typeof noteSchema>;
 export type NotesQuery = z.infer<typeof notesQuerySchema>;
 export type NotesPage = z.infer<typeof notesPageSchema>;
 export interface NotesApi {
+  choices(projectId: string): Promise<Result<NoteChoice[]>>;
   list(input: NotesQuery): Promise<Result<NotesPage>>;
   change(input: NoteCommand): Promise<Result<ProjectNote>>;
 }

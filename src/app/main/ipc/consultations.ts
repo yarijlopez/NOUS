@@ -11,7 +11,7 @@ import {
   previewSchema,
   historySchema,
   replySchema,
-  type Preview,
+  type Draft,
   type Reply,
 } from '../../../shared/contracts/ipc/consultations';
 import { ProjectIdInput, IssuedTokenSchema } from '../../../shared/contracts/ipc/schemas';
@@ -19,9 +19,11 @@ import { fail, ok } from '../../../shared/kernel/result';
 import type { Runtime } from '../runtime';
 import { AdvisorHost } from '../hosts/advisor-host';
 import { registerProviderLogin, type ActiveOperation } from './provider-login';
+import { bindAdvisorWindow } from './advisor-lifetime';
 import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
-import { matchesPreview, previewConsultation } from '../services/consultations';
+import { consultationAction as action, matchesPreview, previewConsultation } from '../services/consultations';
+import { ProjectNotesService } from '../services/project-notes';
 
 import { loadBudget, saveBudget } from '../services/project-budget';
 import {
@@ -43,29 +45,6 @@ const limitAction: SensitiveAction<BudgetChange & { name: string }> = {
       'Aviso · ' + p.policy.warningPercent + ' %',
       'Las cantidades se expresan en tokens. Una respuesta en curso puede superar el límite.',
     ].join('\n'),
-  }),
-};
-const action: SensitiveAction<Preview> = {
-  id: 'consulta.compartir',
-  describe: (p) => ({
-    title: 'Enviar una consulta desde NOUS',
-    message: '¿Compartir la vista previa con ' + p.providers.join(' y ') + '?',
-    detail: [
-      p.question,
-      'Plan base estimado · ' + p.estimate.base + ' tokens',
-      p.estimate.warning,
-      p.selection ? 'Selección de terminal\n' + p.selection : '',
-      p.sharing ? 'Habrá intercambio de respuestas entre agentes.' : 'Sin intercambio de respuestas.',
-      'Modo ' +
-        p.mode +
-        ' · hasta ' +
-        p.calls +
-        ' envíos · presupuesto estimado de ' +
-        p.budgetTokens +
-        ' tokens. Una llamada en curso puede excederlo.',
-    ]
-      .filter(Boolean)
-      .join('\n\n'),
   }),
 };
 
@@ -92,6 +71,21 @@ export function registerConsultations(
   }
   const conflict = (id: string) =>
     fail('E-CONFLICT', 'El proyecto activo cambió o ya hay una consulta en curso.', id);
+  // Releer la versión durante las tres fases. Solo el envío mantiene la referencia
+  // ocupada, nunca una vista previa o un diálogo nativo que puede quedar abierto.
+  const contextFor = ({ projectId, note }: Draft, correlationId: string) =>
+    gate.run(async () => {
+      const core = await active(projectId);
+      if (!core) return conflict(correlationId);
+      const store = core.memory.settings;
+      const result = await new ProjectNotesService(store, detector).forConsultation(
+        projectId,
+        note,
+        correlationId,
+      );
+      if (!result.ok) return result;
+      return ok({ store, note: result.value, ledger: await loadBudget(store, projectId) });
+    });
   gateway.register({
     channel: IpcChannel.budgetGet,
     kind: 'consulta',
@@ -190,13 +184,10 @@ export function registerConsultations(
           if ((await host.status({ projectId: draft.projectId, provider: alt })).available) provider = alt;
         }
       }
-      const c = await active(draft.projectId);
-      if (!c) return conflict(correlationId);
-      const preview = previewConsultation(
-        { ...draft, provider },
-        redact,
-        await loadBudget(c.memory.settings, draft.projectId),
-      );
+      const context = await contextFor(draft, correlationId);
+      if (!context.ok) return context;
+      const { ledger, note } = context.value;
+      const preview = previewConsultation({ ...draft, provider }, redact, ledger, note);
       if (!previewSchema.safeParse(preview).success)
         return fail('E-VALIDATION', 'Reduce la selección o revisa la pregunta.', correlationId);
       return ok(preview);
@@ -209,9 +200,10 @@ export function registerConsultations(
     output: IssuedTokenSchema,
     maxPerSecond: 2,
     async handle(p, { correlationId, origin }) {
-      const c = await active(p.projectId);
-      if (!c || running.has(p.projectId)) return conflict(correlationId);
-      if (!matchesPreview(p, redact, await loadBudget(c.memory.settings, p.projectId)))
+      const context = await contextFor(p, correlationId);
+      if (!context.ok) return context;
+      if (running.has(p.projectId)) return conflict(correlationId);
+      if (!matchesPreview(p, redact, context.value.ledger, context.value.note))
         return fail(
           'E-POLICY',
           'Cambió el presupuesto o la consulta. Prepara otra vista previa.',
@@ -259,23 +251,24 @@ export function registerConsultations(
       const done = Promise.withResolvers<undefined>();
       running.set(projectId, {
         controller,
+        noteId: p.note?.id,
         windowId: origin.webContentsId,
         frame: origin.frameToken,
         done: done.promise,
       });
       const owner = webContents.fromId(origin.webContentsId);
-      const cancel = () => controller.abort();
-      owner?.once('destroyed', cancel);
-      owner?.once('did-start-loading', cancel);
+      const releaseWindow = bindAdvisorWindow(owner, controller);
       try {
-        const c = await gate.run(() => active(projectId));
-        if (!c) return conflict(correlationId);
-        const ledger = await loadBudget(c.memory.settings, projectId);
+        const context = await contextFor(p, correlationId);
+        if (!context.ok) return context;
+        const { store, ledger, note } = context.value;
         if (
+          controller.signal.aborted ||
           !owner ||
+          owner.isDestroyed() ||
           owner.mainFrame.frameToken !== origin.frameToken ||
           p.estimate.blocked ||
-          !matchesPreview(p, redact, ledger)
+          !matchesPreview(p, redact, ledger, note)
         )
           return fail('E-POLICY', 'La vista previa ya no es válida.', correlationId);
         const profiles = await Promise.all(
@@ -289,9 +282,7 @@ export function registerConsultations(
             'Los perfiles elegidos deben estar conectados y con aislamiento verificado.',
             correlationId,
           );
-        const journal = await openJournal(c.memory.settings, ledger, p, (req, signal) =>
-          host.ask(req, signal),
-        );
+        const journal = await openJournal(store, ledger, p, (req, signal) => host.ask(req, signal));
         let warned = false;
         const result = await runConsultation(
           {
@@ -300,6 +291,7 @@ export function registerConsultations(
             providers: p.providers,
             question: p.question,
             selection: p.selection,
+            ...(note ? { noteBody: note.body } : {}),
             budgetTokens: p.budgetTokens,
             allowSharing: p.sharing,
             softBudgetTokens: Math.ceil((p.budgetTokens * ledger.policy.warningPercent) / 100),
@@ -345,8 +337,7 @@ export function registerConsultations(
         });
         return ok(response);
       } finally {
-        owner?.off('destroyed', cancel);
-        owner?.off('did-start-loading', cancel);
+        releaseWindow();
         running.delete(projectId);
         done.resolve(undefined);
       }
@@ -354,6 +345,7 @@ export function registerConsultations(
   });
   return {
     busy: (project: string) => running.has(project),
+    usesNote: (project: string, id: string) => running.get(project)?.noteId === id,
     async dispose() {
       closing = true;
       const current = [...running.values()];

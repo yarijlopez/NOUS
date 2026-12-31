@@ -12,7 +12,7 @@ import {
 import type { PatchInput, PatchPreview } from '../../../shared/contracts/ipc/patch-review';
 import { fail, ok, type Result } from '../../../shared/kernel/result';
 
-type Snapshot = {
+export type Snapshot = {
   head: string;
   files: ReadonlyMap<string, string>;
   blobs: ReadonlyMap<string, string>;
@@ -28,7 +28,7 @@ const conflict = 'La referencia caducó o cambió. Vuelve a revisar el diff y su
 const mismatch =
   'No se pudo cotejar el diff con HEAD. Comprueba el repositorio, las rutas, las líneas originales y el contexto.';
 const localMismatch =
-  'No se pudo cotejar con Git y la copia local. Revisa el diff, las exclusiones y los cambios sin confirmar.';
+  'No se pudo cotejar con Git y la copia local. Revisa el diff, las exclusiones, el índice y si hay una fusión o un rebase en curso.';
 const digest = (v: unknown) => createHash('sha256').update(JSON.stringify(v)).digest('hex');
 type Ticket = { id: string; expires: number; request: string; fingerprint: string };
 
@@ -50,6 +50,7 @@ export class PatchBase {
     correlation: string,
     consent: (name: string, paths: string[], root: string) => Promise<boolean>,
     reference?: Reference,
+    onVerified?: (snapshot: Snapshot) => void,
   ): Promise<Result<Reference>> {
     const conflictResult = () => fail<Reference>('E-CONFLICT', conflict, correlation);
     const local = input.verifyWorktree === true;
@@ -117,6 +118,7 @@ export class PatchBase {
           fingerprint !== prior.fingerprint
         )
           return conflictResult();
+        if (local) onVerified?.(snapshot);
         verified = true;
         return ok(reference);
       }

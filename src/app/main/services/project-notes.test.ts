@@ -82,6 +82,7 @@ function setup() {
   const change = (cmd: NoteCommand) => service.change(cmd, 'corr');
   const list = (q: Partial<NotesQuery> = {}) => service.list({ projectId: A, ...q }, 'corr');
   return {
+    service,
     change,
     list,
     seed,
@@ -97,6 +98,41 @@ function setup() {
 }
 
 describe('Historial de notas manuales', () => {
+  it('[RF-CORTEX-005] [RF-MEMORY-008] solo ofrece referencias vigentes y vuelve a comprobar la versión antes de compartir', async () => {
+    const { service, change, expire } = setup();
+    const pending = value(await change(create));
+    const ref = { id: pending.id, version: 2 };
+    const read = (project = A, version = ref.version) =>
+      service.forConsultation(project, { ...ref, version }, 'corr');
+    expect(value(await service.choices(A, 'corr'))).toEqual([]);
+    expect((await read(A, 1)).ok).toBe(false);
+    const approved = value(await change(approve(pending)));
+    const visible = { ...ref, kind: create.kind, title: content.title, validUntil: content.validUntil };
+    expect(value(await service.choices(A, 'corr'))).toEqual([visible]);
+    expect(value(await read())).toEqual({ ...visible, body: content.body });
+    expect(value(await service.choices(B, 'corr'))).toEqual([]);
+    expect((await read(B)).ok).toBe(false);
+    const next = value(await change(revise(approved, { body: 'Texto actualizado' })));
+    expect((await read()).ok).toBe(false);
+    const updated = value(await change(approve(next)));
+    expect((await read()).ok).toBe(false);
+    expect(value(await read(A, updated.version))?.body).toBe('Texto actualizado');
+    expire();
+    expect(value(await service.choices(A, 'corr'))).toEqual([]);
+    expect((await read(A, updated.version)).ok).toBe(false);
+  });
+  it('[RF-SENTINEL-022] [RF-CORTEX-005] vuelve a filtrar las notas guardadas y permite seguir sin adjuntar ninguna', async () => {
+    const { service, change, filter, disconnect } = setup();
+    const note = value(await change(approve(value(await change(create)))));
+    const ref = { id: note.id, version: note.version };
+    filter.registerKnownSecret(content.body);
+    expect((await service.choices(A, 'corr')).ok).toBe(false);
+    const denied = await service.forConsultation(A, ref, 'corr');
+    expect(denied.ok).toBe(false);
+    expect(JSON.stringify(denied)).not.toContain(content.body);
+    disconnect(true);
+    expect(value(await service.forConsultation(A, undefined, 'corr'))).toBeUndefined();
+  });
   it('[RF-MEMORY-002] exige proyecto y rechaza revisiones ajenas', async () => {
     const { change, list, db } = setup();
     const a = value(await change(create));

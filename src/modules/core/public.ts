@@ -43,6 +43,7 @@ export {
   type Primitive,
 } from './domain/modes';
 export { readGitSnapshot } from './infrastructure/git-snapshot';
+export { applySelectedChanges } from './domain/selected-changes';
 export type { GitInfo, GitRemote, GitTreeState } from './domain/git';
 export {
   normalizeProjectName,

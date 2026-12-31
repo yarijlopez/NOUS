@@ -1,5 +1,6 @@
 import { usageSchema as usage } from '../advisor/usage';
 import { estimateSchema } from './project-budget';
+import { consultationNoteSchema, noteRefSchema } from './notes';
 import { z } from 'zod';
 import { AdvisorProviderSchema, type AdvisorProvider, type AdvisorStatus } from '../advisor/v1';
 interface IssuedToken {
@@ -10,7 +11,7 @@ import type { Result } from '../../kernel/result';
 export type { AdvisorProvider, AdvisorStatus };
 
 const mode = z.enum(['manual', 'automatico', 'comparar', 'fusion', 'revision_cruzada', 'consejo']);
-export const draftSchema = z.strictObject({
+const query = z.strictObject({
   projectId: z.uuid(),
   provider: AdvisorProviderSchema,
   mode,
@@ -18,16 +19,21 @@ export const draftSchema = z.strictObject({
   question: z.string().trim().min(1).max(4000),
   selection: z.string().max(20000),
 });
+const singleSource = (v: { selection: string; note?: unknown }) => !v.note || v.selection === '';
+export const draftSchema = query.extend({ note: noteRefSchema.optional() }).refine(singleSource);
 export type Draft = z.infer<typeof draftSchema>;
-export const previewSchema = draftSchema.extend({
-  providers: z.array(AdvisorProviderSchema).min(1).max(2),
-  sharing: z.boolean(),
-  calls: z.int().min(1).max(7),
-  estimate: estimateSchema,
-  estimatedInput: z.int().nonnegative(),
-  redacted: z.boolean(),
-  omittedLines: z.int().min(0).max(20000),
-});
+export const previewSchema = query
+  .extend({
+    note: consultationNoteSchema.optional(),
+    providers: z.array(AdvisorProviderSchema).min(1).max(2),
+    sharing: z.boolean(),
+    calls: z.int().min(1).max(7),
+    estimate: estimateSchema,
+    estimatedInput: z.int().nonnegative(),
+    redacted: z.boolean(),
+    omittedLines: z.int().min(0).max(20000),
+  })
+  .refine(singleSource);
 export type Preview = z.infer<typeof previewSchema>;
 const summary = z.strictObject({
   ok: z.boolean(),
@@ -52,6 +58,7 @@ export const historySchema = z
       id: z.uuid(),
       at: z.iso.datetime(),
       mode,
+      note: noteRefSchema.optional(),
       turns: z
         .array(
           z.strictObject({

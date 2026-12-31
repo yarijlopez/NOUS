@@ -103,8 +103,11 @@ export async function runConsultation(
     const question = sanitize(req.question);
     if (!question.trim()) return fail('E-VALIDATION', 'Escribe una pregunta.');
     const selection = sanitize(req.selection ?? '');
+    const noteBody = sanitize(req.noteBody ?? '');
+    if (req.noteBody && noteBody !== req.noteBody)
+      return fail('E-POLICY', 'Revisa el contenido de la nota antes de compartirla.');
     const promptFor = (instruction: string, contributions: ConsultationStep[]) =>
-      assemblePrompt({ instruction, question, selection, contributions });
+      assemblePrompt({ instruction, question, selection, noteBody, contributions });
 
     // Antes de consumir cuota se reserva el coste base del plan. El tamaño de las aportaciones
     // solo se conoce en su ronda, cuando se vuelve a comprobar el coste de cada envío completo.

@@ -4,6 +4,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { PathGuard, pathKey } from '../../sentinel/public';
 import { prepareWorkingCheck } from './working-copy';
+import { indexMatches } from './git-index';
 import type { GitRunner } from './git-service';
 
 const FILE_LIMIT = 256 * 1024;
@@ -147,6 +148,7 @@ export async function readGitSnapshot(
     if (!head || !/^commit\r?\n$/.test(await git('cat-file', '-t', head))) return null;
     const entries = parseTree(await git('ls-tree', '-zl', head, '--', ...names), names, head.length);
     if (!entries) return null;
+    if (verifyWorktree && !(await indexMatches(run, base, entries))) return null;
     const verify = verifyWorktree
       ? await prepareWorkingCheck(run, base, names, FILE_LIMIT, TOTAL_LIMIT)
       : undefined;
@@ -160,6 +162,7 @@ export async function readGitSnapshot(
     }
     const workingHashes = await verify?.(files);
     if (!(await localRepository(base)) || (await readHead()) !== head) return null;
+    if (verifyWorktree && !(await indexMatches(run, base, entries))) return null;
     return workingHashes ? { head, files, blobs, workingHashes } : { head, files, blobs };
   } catch {
     return null;

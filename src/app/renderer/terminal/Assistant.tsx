@@ -8,6 +8,8 @@ import type {
   Reply,
 } from '../../../shared/contracts/ipc/consultations';
 import { t } from '../i18n/es';
+import type { NoteRef } from '../../../shared/contracts/ipc/notes';
+import { TaskNotePicker } from '../views/TaskNotePicker';
 import { Glyph } from './Glyph';
 import { Nucleo } from './Inicio';
 import { Orbita } from './Orbita';
@@ -64,6 +66,7 @@ export function Assistant({
   const [provider, setProvider] = useState<AdvisorProvider>('codex');
   const [mode, setMode] = useState<Draft['mode']>('manual');
   const [question, ask] = useState('');
+  const [note, chooseNote] = useState<NoteRef>();
   const attached = !!attachment;
   const [budget, setBudget] = useState(16000);
   const [preview, review] = useState<Preview>();
@@ -116,6 +119,7 @@ export function Assistant({
         mode,
         question,
         selection: fragment,
+        ...(task && note ? { note } : {}),
         budgetTokens: budget,
       });
       if (generation !== tick.current) return;
@@ -205,6 +209,7 @@ export function Assistant({
             onClick={() => {
               reset();
               ask('');
+              chooseNote(undefined);
               setAttachment(undefined);
             }}
           >
@@ -265,6 +270,14 @@ export function Assistant({
                     onChange={(e) => setBudget(Number(e.target.value))}
                   />
                 </label>
+                {task && (
+                  <TaskNotePicker
+                    projectId={projectId}
+                    selected={note}
+                    onChange={chooseNote}
+                    disabled={!!busy}
+                  />
+                )}
                 <p>
                   {mode === 'automatico' &&
                     'Se elegirá el agente preferido si está disponible o el otro agente verificado. '}
@@ -351,6 +364,20 @@ export function Assistant({
             <div className="historia">
               <strong>{reply ? 'Tu consulta' : 'Vista previa · ' + options[preview.mode]}</strong>
               <p className="preview-question">{preview.question}</p>
+              {preview.note && (
+                <>
+                  <strong>
+                    {t(`tarea.${preview.note.kind}`)} · {preview.note.title} · v{preview.note.version}
+                  </strong>
+                  <small>
+                    {preview.note.validUntil
+                      ? t('tarea.hasta', { fecha: preview.note.validUntil })
+                      : t('tarea.sinFecha')}{' '}
+                    {t('tarea.envioNota')}
+                  </small>
+                  <p className="preview-question">{preview.note.body}</p>
+                </>
+              )}
               {preview.selection && <pre>{preview.selection}</pre>}
               {preview.omittedLines > 0 && (
                 <p>

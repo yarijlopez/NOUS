@@ -68,6 +68,11 @@ export function ConsultationUsage({ item }: { item: Entry }) {
           </span>
         )}
       </summary>
+      {item.note && (
+        <p className="mt-2 text-muted">
+          {t('tarea.historialNota', { id: item.note.id.slice(0, 8), version: item.note.version })}
+        </p>
+      )}
       {!turns.length ? (
         <p className="mt-2 text-muted">{t('turno.vacio')}</p>
       ) : (

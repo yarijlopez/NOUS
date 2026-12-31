@@ -7,11 +7,12 @@ import type {
   ProjectNote,
 } from '../../../shared/contracts/ipc/notes';
 import { Panel, Pill } from '../components/ui';
+import { t } from '../i18n/es';
 
 // Catálogo de la vista. Las notas se representan únicamente como texto.
 const TEXT = {
   heading: 'Memoria del proyecto',
-  intro: 'Solo tú escribes y revisas estas notas. Se quedan en este proyecto y no se envían a la IA.',
+  intro: t('notas.intro'),
   add: 'Nueva nota',
   refresh: 'Actualizar',
   search: 'Buscar notas',
@@ -144,7 +145,7 @@ function Card({ note, edit }: { note: ProjectNote; edit: (v: Edit) => void }) {
         </Pill>
       </summary>
       <p className="mt-2 text-sm text-muted">
-        {TEXT.by} · {stamp(last.at)}
+        {TEXT.by} · {note.id.slice(0, 8)} · {stamp(last.at)}
         {note.source && ' · ' + TEXT.source + ' · ' + sourceLabel(note.source)}
       </p>
       <Details entry={last} />

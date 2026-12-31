@@ -15,6 +15,9 @@ import {
   storedNoteSchema,
   sourceSchema,
   type NoteCommand,
+  type NoteChoice,
+  type NoteRef,
+  type ConsultationNote,
   type NoteContent,
   type ProjectNote,
   type NotesPage,
@@ -37,6 +40,14 @@ function current(note: Stored) {
   const head = note.revisions.at(-1);
   if (!head) throw new DamagedRecord();
   return head;
+}
+
+function choice(note: Stored): NoteChoice {
+  const {
+    version,
+    content: { title, validUntil },
+  } = current(note);
+  return { id: note.id, version, kind: note.kind, title, validUntil };
 }
 
 // Se identifica la copia exacta para restauración y se compara por separado la coincidencia
@@ -160,6 +171,39 @@ export class ProjectNotesService {
         }
     }
     return { notes: parsed.data, sources };
+  }
+
+  /** RF-CORTEX-005. La lista omite el texto, el historial y las fuentes de las notas. */
+  async choices(projectId: string, correlation: string): Promise<Result<NoteChoice[]>> {
+    try {
+      const { notes } = await this.load(projectId, false);
+      const today = new Date(this.time.now()).toISOString().slice(0, 10);
+      return ok(notes.filter((n) => view(n, today).state === 'vigente').map(choice));
+    } catch (e) {
+      return failure(e, correlation);
+    }
+  }
+
+  async forConsultation(
+    projectId: string,
+    ref: NoteRef | undefined,
+    correlation: string,
+  ): Promise<Result<ConsultationNote | undefined>> {
+    if (!ref) return ok(undefined);
+    try {
+      const { notes } = await this.load(projectId, false);
+      const note = notes.find((n) => n.id === ref.id);
+      const today = new Date(this.time.now()).toISOString().slice(0, 10);
+      if (!note || current(note).version !== ref.version || view(note, today).state !== 'vigente')
+        return fail(
+          'E-CONFLICT',
+          'La nota cambió o dejó de estar vigente. Vuelve a elegirla o quítala.',
+          correlation,
+        );
+      return ok({ ...choice(note), body: current(note).content.body });
+    } catch (e) {
+      return failure(e, correlation);
+    }
   }
 
   /** El valor por defecto excluye pendientes, caducadas, rechazadas y archivadas. */

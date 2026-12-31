@@ -1,4 +1,4 @@
-// RF-PROJ-010 · Propuestas de texto en memoria. El contrato no permite aplicar cambios.
+// RF-PROJ-010 · Solo se permite materializar copias de texto fuera de los proyectos.
 import { z } from 'zod';
 import type { Result } from '../../kernel/result';
 
@@ -62,7 +62,52 @@ export type PatchFile = z.infer<typeof file>;
 export type PatchHunk = z.infer<typeof hunk>;
 export type PatchExport = z.infer<typeof patchExportSchema>;
 
+const hash = z.string().regex(/^[0-9a-f]{64}$/);
+export const patchCopyInput = patchSelectionSchema.extend({
+  reference: reference.extend({ worktree: z.literal(true) }),
+});
+export const copyPermission = z.strictObject({
+  token: z.string().min(16).max(200),
+  seal: hash,
+});
+export const patchCopyOrder = copyPermission.extend({ input: patchCopyInput });
+export const patchCopyManifest = z.strictObject({
+  version: z.literal(1),
+  id: z.uuid(),
+  head: reference.shape.head,
+  diff: hash,
+  files: z
+    .array(
+      z.strictObject({
+        path: file.shape.path,
+        selected: patchSelectionSchema.shape.selected,
+        before: hash,
+        after: hash,
+      }),
+    )
+    .min(1)
+    .max(8),
+});
+export const patchCopyReceipt = patchCopyManifest.extend({
+  status: z.enum(['ausente', 'parcial', 'alterada', 'verificada']),
+  missing: z.array(z.string().min(1).max(32)).max(18),
+  changed: z.array(z.string().min(1).max(32)).max(18),
+});
+export const patchCopyLast = z.strictObject({
+  id: z.uuid(),
+  status: z.enum(['registrada', 'ausente', 'parcial', 'alterada', 'verificada']),
+});
+export type PatchCopyLast = z.infer<typeof patchCopyLast>;
+export type PatchCopyInput = z.infer<typeof patchCopyInput>;
+export type PatchCopyManifest = z.infer<typeof patchCopyManifest>;
+export type PatchCopyReceipt = z.infer<typeof patchCopyReceipt>;
+export type CopyPermission = z.infer<typeof copyPermission>;
+export type CopyAuthorization = Result<CopyPermission>;
+
 export interface PatchReviewApi {
   preview(input: PatchInput): Promise<Result<PatchPreview>>;
   exportSelection(input: PatchSelection): Promise<Result<PatchExport>>;
+  applyCopy(input: PatchCopyInput): Promise<Result<PatchCopyReceipt>>;
+  latestCopy(projectId: string): Promise<Result<PatchCopyLast | null>>;
+  checkCopy(projectId: string): Promise<Result<PatchCopyReceipt>>;
 }
