@@ -49,6 +49,7 @@ const failure = z.strictObject({
     'E-PROVIDER',
     'E-RATE',
     'E-NET',
+    'E-PROCESS',
     'E-VALIDATION',
   ]),
   message: z.string().min(1).max(600),
@@ -68,6 +69,9 @@ const Path = z
   .regex(/^[a-z]:[\\/]/i)
   .refine((s) => !s.includes('\0'));
 const startup = z.strictObject({ v: z.literal(1), exe: Path, environmentRoot: Path, tempDir: Path });
+// Intercambio previo a entregar datos. Solo conecta main con su propio utilityProcess.
+export const AdvisorProbeSchema = z.strictObject({ v: z.literal(1), type: z.literal('probe') });
+export const AdvisorReadySchema = z.strictObject({ v: z.literal(1), type: z.literal('ready') });
 export const AdvisorFrameSchema = z.discriminatedUnion('type', [
   startup.extend({ type: z.literal('status'), data: AdvisorTargetSchema }),
   startup.extend({ type: z.literal('login'), data: AdvisorTargetSchema }),

@@ -48,6 +48,9 @@ export const replySchema = summary.extend({
         provider: AdvisorProviderSchema,
         phase: z.enum(['independiente', 'intercambio', 'revision', 'sintesis']),
         text: z.string().max(80000),
+        usage,
+        estimatedTokens: z.int().nonnegative(),
+        durationMs: z.int().nonnegative().nullable(),
       }),
     )
     .max(12),
@@ -83,6 +86,6 @@ export interface ConsultationApi {
   preview(draft: Draft): Promise<Result<Preview>>;
   confirm(preview: Preview): Promise<Result<IssuedToken>>;
   submit(preview: Preview, token: string): Promise<Result<Reply>>;
-  cancel(projectId: string): Promise<Result<boolean>>;
+  cancel(projectId: string, provider?: AdvisorProvider): Promise<Result<boolean>>;
   history(projectId: string): Promise<Result<ConsultationHistory>>;
 }

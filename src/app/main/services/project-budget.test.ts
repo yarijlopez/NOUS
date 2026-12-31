@@ -136,12 +136,25 @@ describe('Presupuesto del proyecto', () => {
       budgetExceeded: exceeded,
     }));
     const result = await runConsultation(
-      { ...request, mode: 'comparar', providers: ['codex', 'claude-code'] },
+      { ...request, mode: 'revision_cruzada', allowSharing: true, providers: ['codex', 'claude-code'] },
       { ask, redact },
     );
     expect(ask).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ ok: false, code: 'E-BUDGET', usage });
     expect(result.steps).toHaveLength(1);
+    // En paralelo los dos envíos pueden consumir cuota antes de que llegue el aviso.
+    ask.mockClear();
+    const concurrent = await runConsultation(
+      { ...request, mode: 'comparar', providers: ['codex', 'claude-code'] },
+      { ask, redact },
+    );
+    expect(ask).toHaveBeenCalledTimes(2);
+    expect(concurrent).toMatchObject({
+      ok: false,
+      code: 'E-BUDGET',
+      usage: { inputTokens: 2000, outputTokens: 4600 },
+    });
+    expect(concurrent.steps).toHaveLength(1);
   });
 });
 

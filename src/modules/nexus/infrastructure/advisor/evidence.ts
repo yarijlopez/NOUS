@@ -9,7 +9,7 @@ import { pathKey } from '../../../sentinel/public';
 import type { Profile } from './profile';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-export const revision = 'advisor-text-1';
+export const revision = 'advisor-text-2';
 const proof = z.strictObject({ id: z.string(), result: z.literal('superada'), sha256: digest });
 export const report = z.strictObject({
   kind: z.literal('suite_aislamiento'),
@@ -63,23 +63,29 @@ async function sha256(file: string) {
   for await (const chunk of createReadStream(file)) hash.update(chunk as Buffer);
   return hash.digest('hex');
 }
-export async function verifyEvidence(profile: Profile, version: string) {
+export type EvidenceState = 'verified' | 'missing' | 'unsigned' | 'invalid' | 'case' | 'binary';
+export async function verifyEvidence(profile: Profile, version: string): Promise<EvidenceState> {
+  let issue: EvidenceState = 'missing';
+  if (!/^\d+\.\d+\.\d+$/.test(version)) return 'invalid';
   try {
     const base = join(profile.root, 'data', 'advisor-checks', profile.provider, version);
     const file = join(base, 'acta.json');
     const pin = join(profile.root, 'data', 'advisor-checks', profile.provider, 'aprobacion.sha256');
     await checkFile(file, 24000);
+    issue = 'unsigned';
     await checkFile(pin, 128);
+    issue = 'invalid';
     const data = await readFile(file);
     const accepted = (await readFile(pin, 'utf8')).trim();
-    if (createHash('sha256').update(data).digest('hex') !== accepted) return false;
+    if (createHash('sha256').update(data).digest('hex') !== accepted) return 'invalid';
     const rec = report.parse(JSON.parse(data.toString('utf8')));
-    if (!validRecord(rec, profile.provider, version, Date.now())) return false;
+    if (!validRecord(rec, profile.provider, version, Date.now())) return 'invalid';
+    issue = 'case';
     for (const proof of rec.cases) {
       const path = join(base, proof.id + '.json');
       await checkFile(path, 4 * 1024 * 1024);
       const bytes = await readFile(path);
-      if (createHash('sha256').update(bytes).digest('hex') !== proof.sha256) return false;
+      if (createHash('sha256').update(bytes).digest('hex') !== proof.sha256) return 'case';
       const item = z.object({
         id: z.literal(proof.id),
         version: z.literal(version),
@@ -88,10 +94,13 @@ export async function verifyEvidence(profile: Profile, version: string) {
         observacion: z.string().trim().min(24),
         evidencias: z.array(z.string().trim().min(1)).nonempty(),
       });
-      if (!item.safeParse(JSON.parse(bytes.toString('utf8'))).success) return false;
+      if (!item.safeParse(JSON.parse(bytes.toString('utf8'))).success) return 'case';
     }
-    return (await sha256(profile.exe)) === rec.binary_sha256;
-  } catch {
-    return false;
+    issue = 'binary';
+    return (await sha256(profile.exe)) === rec.binary_sha256 ? 'verified' : 'binary';
+  } catch (error) {
+    if ((issue === 'missing' || issue === 'unsigned') && (error as NodeJS.ErrnoException).code !== 'ENOENT')
+      return 'invalid';
+    return issue;
   }
 }

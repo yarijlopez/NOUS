@@ -43,6 +43,88 @@ describe('Consultas de texto con proveedores simulados', () => {
     expect(deps.ask.mock.calls[0]?.[0].prompt).toBe(deps.ask.mock.calls[1]?.[0].prompt);
     expect(r).toMatchObject({ ok: true, usage: { measurement: 'medido', inputTokens: 24, outputTokens: 8 } });
     expect(r.steps.map((s) => s.text)).toEqual(['codex-1 [filtrado]', 'claude-code-2 [filtrado]']);
+    expect(r.steps.map((s) => s.durationMs)).toEqual([null, null]);
+  });
+
+  it('[RF-MODE-005] mide por separado el tiempo de cada turno paralelo', async () => {
+    const ticks = [12, 15, 29.7, 53];
+    const deps = { ...fake(), monotonicMs: () => ticks.shift() ?? NaN };
+    const r = await runConsultation({ ...base, mode: 'comparar', providers }, deps);
+    expect(r.steps.map((s) => s.durationMs)).toEqual([18, 38]);
+  });
+
+  it('[RF-MODE-005] inicia los dos turnos sin esperar el primero y respeta el orden elegido', async () => {
+    const deps = fake();
+    const first = Promise.withResolvers<Awaited<ReturnType<ConsultationDeps['ask']>>>();
+    deps.ask.mockReturnValueOnce(first.promise);
+    const result = runConsultation({ ...base, mode: 'comparar', providers }, deps);
+    expect(deps.ask).toHaveBeenCalledTimes(2);
+    expect(deps.ask.mock.calls[0]?.[0].prompt).toBe(deps.ask.mock.calls[1]?.[0].prompt);
+    first.resolve({ ok: true, text: 'primera', usage });
+    const r = await result;
+    expect(r.ok).toBe(true);
+    expect(r.steps.map((s) => s.provider)).toEqual(providers);
+    expect(r.usage.inputTokens).toBe(24);
+  });
+
+  it('[RF-MODE-005] conserva la respuesta independiente si falla el primer agente', async () => {
+    const deps = fake();
+    deps.ask.mockRejectedValueOnce(Error('DATO_RESERVADO'));
+    const r = await runConsultation({ ...base, mode: 'comparar', providers }, deps);
+    expect(r).toMatchObject({ ok: false, code: 'E-PROVIDER', steps: [{ provider: providers[1] }] });
+    expect(JSON.stringify(r)).not.toContain('DATO_RESERVADO');
+    expect(r.usage.measurement).toBe('no_disponible');
+  });
+
+  it('[RF-CORTEX-009] Comparar cancela el turno en curso al superar el límite y espera el cierre', async () => {
+    const deps = fake();
+    deps.ask.mockResolvedValueOnce({ ok: true, text: 'respuesta', usage: { ...usage, inputTokens: 4000 } });
+    deps.ask.mockImplementationOnce(
+      (_, signal) =>
+        new Promise((resolve) =>
+          signal?.addEventListener('abort', () => {
+            resolve({ ok: false, notSent: true, code: 'E-CANCELLED', message: 'Cancelado' });
+          }),
+        ),
+    );
+    const r = await runConsultation({ ...base, mode: 'comparar', providers, budgetTokens: 3500 }, deps);
+    expect(r).toMatchObject({ ok: false, code: 'E-BUDGET', usage: { inputTokens: 4000 } });
+    expect(deps.ask.mock.calls[1]?.[1]?.aborted).toBe(true);
+    expect(r.steps).toHaveLength(1);
+  });
+
+  it('[RF-MODE-005] detener un participante descarta solo su respuesta tardía y conserva su consumo', async () => {
+    const deps = fake();
+    const codex = new AbortController();
+    const pending = runConsultation(
+      { ...base, mode: 'comparar', providers },
+      { ...deps, participantSignal: (p) => (p === 'codex' ? codex.signal : undefined) },
+    );
+    codex.abort();
+    const result = await pending;
+    expect(deps.ask.mock.calls.map(([, s]) => s?.aborted)).toEqual([true, false]);
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'E-CANCELLED',
+      steps: [{ provider: 'claude-code' }],
+      usage: { inputTokens: 24 },
+    });
+  });
+  it('[RF-SENTINEL-021] un cierre sin confirmar prevalece sobre una cancelación simultánea', async () => {
+    const controller = new AbortController();
+    const deps = fake();
+    deps.ask.mockImplementationOnce(async () => {
+      controller.abort();
+      return { ok: false, code: 'E-PROCESS', message: 'DATO_RESERVADO' };
+    });
+    const r = await runConsultation({ ...base, mode: 'comparar', providers }, deps, controller.signal);
+    expect(r).toMatchObject({
+      ok: false,
+      code: 'E-PROCESS',
+      message: 'No se confirmó el cierre del árbol de procesos del proveedor.',
+    });
+    expect(r.estimatedTokens).toBeGreaterThan(0);
+    expect(deps.ask).toHaveBeenCalledOnce();
   });
 
   it('[RF-MODE-006] [RF-CORE-018] la Fusión respeta la frontera de cada ronda y el sintetizador elegido', async () => {
@@ -145,9 +227,10 @@ describe('Consultas de texto con proveedores simulados', () => {
     const r = await runConsultation(
       {
         ...base,
-        mode: 'comparar',
+        mode: 'revision_cruzada',
+        allowSharing: true,
         providers,
-        budgetTokens: 3500,
+        budgetTokens: 3900,
         softBudgetTokens: 500,
       },
       { ...deps, onBudgetWarning },

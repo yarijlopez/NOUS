@@ -79,20 +79,22 @@ function codexTranscript(after: unknown[] = [], conf = protocolConfig()) {
     {
       id: 5,
       result: {
-        thread: { id: 't' },
+        thread: { id: 't', ephemeral: true, turns: [], cwd: profile.cwd, modelProvider: 'openai' },
         approvalPolicy: 'on-request',
+        approvalsReviewer: 'user',
+        instructionSources: [],
         sandbox: { type: 'readOnly', networkAccess: false },
         cwd: profile.cwd,
         modelProvider: 'openai',
       },
     },
-    { id: 6, result: { turn: { id: 'u' } } },
+    { id: 6, result: { turn: { id: 'u', status: 'inProgress', items: [], error: null } } },
     ...after,
   ]);
 }
 const completion = {
   method: 'turn/completed',
-  params: { threadId: 't', turn: { id: 'u', status: 'completed' } },
+  params: { threadId: 't', turn: { id: 'u', status: 'completed', items: [], error: null } },
 };
 const output = {
   method: 'item/completed',
@@ -159,7 +161,7 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
       const services: AdvisorServices = {
         login: launch,
         profile: async () => p,
-        evidence: async () => false,
+        evidence: async () => 'missing',
         capture: async (_, args) =>
           args[0] === '--version'
             ? provider === 'codex'
@@ -198,21 +200,25 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
         },
       };
       const ctrl = new AbortController();
-      const result = await runAdvisor(login, ctrl.signal, services);
+      const inspect = () => runAdvisor({ ...login, type: 'status' }, ctrl.signal, services);
+      expect((await inspect()).data).toMatchObject({ authentication: 'requerida', available: false });
+      const access = await runAdvisor(login, ctrl.signal, services);
+      expect(access.data).toMatchObject({ authentication: 'desconocida', available: false });
+      const result = await inspect();
       expect(launch).toHaveBeenCalledExactlyOnceWith(p, ctrl.signal);
       expect(result).toMatchObject({
-        type: 'login',
+        type: 'status',
         data: { provider, authentication: 'correcta', isolation: 'pendiente', available: false },
       });
       expect(JSON.stringify(result)).not.toContain('canario-local');
-      await runAdvisor(login, ctrl.signal, services);
       expect(launch).toHaveBeenCalledTimes(1);
       expect(JSON.stringify(pipes.map((pipe) => pipe.sent))).not.toMatch(
         /thread\/start|turn\/start|"type":"user"/,
       );
       connected = false;
       launch.mockImplementation(async () => {});
-      expect((await runAdvisor(login, ctrl.signal, services)).data).toMatchObject({
+      await runAdvisor(login, ctrl.signal, services);
+      expect((await inspect()).data).toMatchObject({
         authentication: 'requerida',
         available: false,
       });
@@ -254,7 +260,7 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
       },
       profile: async () => profile,
       capture: async () => 'codex-cli 0.174.0',
-      evidence: async () => true,
+      evidence: async () => 'verified',
       withCli: async (_, args, _signal, work) => {
         const pipe = pipes[index++];
         if (!pipe) throw new Error('No debe lanzarse otro proceso');
@@ -312,7 +318,7 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
       },
       profile: async () => profile,
       capture: async () => 'codex-cli 0.174.0',
-      evidence: async () => false,
+      evidence: async () => 'missing',
       withCli: async () => {
         throw Error('prohibido');
       },
@@ -358,18 +364,16 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     }
     await expect(decodeFrames(large()).next()).rejects.toMatchObject({ code: 'E-PROVIDER' });
   });
-  it('[RF-NEXUS-010] Codex solo usa el último total del hilo efímero y cancela el turno preciso', async () => {
+  it('[RF-NEXUS-010] Codex usa el último total del hilo efímero e ignora cancelaciones tardías', async () => {
     const pipe = codexTranscript([tokenEvent, tokenEvent, output, completion]);
     await expect(query(pipe)).resolves.toEqual({
       ok: true,
       text: 'respuesta',
       usage: { measurement: 'medido', inputTokens: 22, outputTokens: 8 },
     });
+    const sent = pipe.sent.length;
     await pipe.interrupt?.();
-    expect(pipe.sent.at(-1)).toMatchObject({
-      method: 'turn/interrupt',
-      params: { turnId: 'u', threadId: 't' },
-    });
+    expect(pipe.sent).toHaveLength(sent);
   });
   it('[RF-NEXUS-010] [RF-CORTEX-011] distingue la lectura, escritura y el razonamiento del último total', async () => {
     const total = {
@@ -449,8 +453,9 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     expect(pipe.sent.at(-1)).toMatchObject({ type: 'user', message: { role: 'user', content: 'hola' } });
     expect(claudeArgs[claudeArgs.indexOf('--tools') + 1]).toBe('');
     expect(claudeArgs).not.toContain('hola');
+    const sent = pipe.sent.length;
     await pipe.interrupt?.();
-    expect(pipe.sent.at(-1)).toMatchObject({ request: { subtype: 'interrupt' } });
+    expect(pipe.sent).toHaveLength(sent);
   });
   it('[RF-CORTEX-011] Claude conserva un cero de escritura aunque falte la lectura', async () => {
     const usage = {

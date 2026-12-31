@@ -73,7 +73,8 @@ const api = deepFreeze<NousApi>({
     preview: (value) => invoke(IpcChannel.consultPreview, value),
     confirm: (p) => invoke(IpcChannel.consultConfirm, p),
     submit: (preview, token) => invoke(IpcChannel.consultSubmit, { preview, token }),
-    cancel: (projectId) => invoke(IpcChannel.consultCancel, { projectId }),
+    cancel: (projectId, provider) =>
+      invoke(IpcChannel.consultCancel, provider === undefined ? { projectId } : { projectId, provider }),
     history: (projectId) => invoke(IpcChannel.consultHistory, { projectId }),
   },
   contractVersion: IPC_CONTRACT_VERSION,

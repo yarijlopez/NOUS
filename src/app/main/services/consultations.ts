@@ -1,9 +1,24 @@
 import { initialBudget, planEstimate } from './project-budget';
 import { isDeepStrictEqual } from 'node:util';
 import type { ConsultationNote } from '../../../shared/contracts/ipc/notes';
-import type { Draft, Preview, AdvisorProvider } from '../../../shared/contracts/ipc/consultations';
+import type { Draft, Preview, AdvisorProvider, Reply } from '../../../shared/contracts/ipc/consultations';
+import type { ConsultationStep } from '../../../modules/core/public';
 import { estimateTokens, plainOutput, reduceTerminalOutput } from '../../../modules/cortex/public';
 import type { SensitiveAction } from '../../../modules/sentinel/public';
+
+export function replySteps(
+  steps: readonly ConsultationStep[],
+  redact: (s: string) => string,
+): Reply['steps'] {
+  return steps.map(({ provider, phase, text, usage, estimatedTokens, durationMs }) => ({
+    provider,
+    phase,
+    text: redact(text),
+    usage,
+    estimatedTokens,
+    durationMs,
+  }));
+}
 
 export const consultationAction: SensitiveAction<Preview> = {
   id: 'consulta.compartir',
@@ -19,6 +34,9 @@ export const consultationAction: SensitiveAction<Preview> = {
       p.estimate.warning,
       p.selection ? 'Selección de terminal\n' + p.selection : '',
       p.sharing ? 'Habrá intercambio de respuestas entre agentes.' : 'Sin intercambio de respuestas.',
+      p.mode === 'comparar'
+        ? 'Los dos agentes trabajarán en paralelo. Ambos pueden consumir cuota antes de que NOUS reciba la primera respuesta.'
+        : '',
       'Modo ' +
         p.mode +
         ' · hasta ' +

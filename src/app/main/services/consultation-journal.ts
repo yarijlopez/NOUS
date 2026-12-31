@@ -14,6 +14,8 @@ import { budgetKey, reserveTurn, settleTurn } from './project-budget';
 
 type Store = Pick<SettingsRepository, 'getForProject' | 'setProjectBatch'>;
 type Entry = ConsultationHistory[number];
+type Turn = Entry['turns'][number];
+type Reservation = NonNullable<ReturnType<typeof reserveTurn>>;
 type Ask = ConsultationDeps['ask'];
 type Response = Awaited<ReturnType<Ask>>;
 const historyKey = 'studio.consultas.v1';
@@ -47,7 +49,25 @@ export async function openJournal(
   };
   let failed = false;
   let closed = false;
+  let closing = false;
   let warned = false;
+  const active = new Set<Promise<Response>>();
+  // En Comparar pueden coincidir varias llamadas. Solo serializamos los cambios
+  // del diario y del libro, siempre contra su última versión confirmada.
+  let writes = Promise.resolve();
+  function serialize<T>(change: () => Promise<T>) {
+    const result = writes.then(() => {
+      if (failed || closed) throw new Error('Registro de consulta cerrado.');
+      return change();
+    });
+    writes = result.then(
+      () => undefined,
+      () => {
+        failed = true;
+      },
+    );
+    return result;
+  }
   // Si se pierde la confirmación de una escritura no se conoce qué versión quedó persistida.
   // Nunca sobrescribir esa versión desde una copia anterior, tampoco al cerrar la consulta.
   async function persist(candidate: Entry, next: BudgetState) {
@@ -73,52 +93,73 @@ export async function openJournal(
     }
   }
   const stop = (code: string, message: string) => ({ ok: false as const, notSent: true, code, message });
-  const ask: Ask = async (req, signal, phase = 'independiente') => {
-    if (failed || closed || req.projectId !== projectId || !entry.providers.includes(req.provider))
-      return stop('E-POLICY', 'El registro de la consulta ya no es válido.');
+  // Cada reserva conserva la referencia privada a su fila. No usamos índices:
+  // otra entrega puede retirar un turno anterior mientras este sigue activo.
+  function release(turn: Turn, reservation: Reservation) {
+    const next = structuredClone(ledger);
+    next[turn.provider].pending -= reservation.held;
+    next[turn.provider].turns--;
+    next.revision++;
+    return persist({ ...entry, turns: entry.turns.filter((item) => item !== turn) }, next);
+  }
+  const execute: Ask = async (req, signal, phase = 'independiente') => {
     const canceled = () => stop('E-CANCELLED', 'Cancelado antes del envío.');
-    if (signal?.aborted) return canceled();
-    const before = entry;
-    const prior = ledger;
-    const reserve = reserveTurn(prior, req.provider, req.prompt, clock());
     const limited = () =>
       stop('E-BUDGET', 'Presupuesto insuficiente o cambio de día. Prepara otra vista previa.');
-    if (!reserve) return limited();
-    const turn: Entry['turns'][number] = {
+    const turn: Turn = {
       provider: req.provider,
       phase,
       status: 'pendiente',
       inputChars: req.prompt.length,
       usage: UNKNOWN_USAGE,
     };
-    const append = (item: typeof turn) => ({ ...before, turns: [...before.turns, item] });
-    const release = () => persist(before, { ...prior, revision: reserve.next.revision + 1 });
+    const update = (item: Turn) => ({
+      ...entry,
+      turns: entry.turns.map((row) => (row === turn ? item : row)),
+    });
     let dispatched = false;
-    try {
-      await persist(append(turn), reserve.next);
-      if (signal?.aborted || clock().toISOString().slice(0, 10) !== prior.date) {
-        await release();
-        return signal?.aborted ? canceled() : limited();
-      }
+    async function dispatch(): Promise<Response> {
       dispatched = true;
-      let response: Response;
       try {
-        response = await send(req, signal, phase);
+        return await send(req, signal, phase);
       } catch {
-        response = { ok: false, code: 'E-PROVIDER', message: 'No se recibió una respuesta del agente.' };
+        return { ok: false, code: 'E-PROVIDER', message: 'No se recibió una respuesta del agente.' };
       }
-      if (!response.ok) {
-        if (response.notSent) await release();
-        else await persist(append({ ...turn, status: 'incierto' }), reserve.next);
-        return response;
-      }
-      const settled = settleTurn(reserve, response.text, response.usage, phase !== 'independiente');
-      await persist(
-        append({ ...turn, status: 'confirmado', usage: normalizeUsage(response.usage) }),
-        settled.state,
-      );
-      warned ||= settled.warning;
-      return settled.exceeded ? { ...response, budgetExceeded: true } : response;
+    }
+    try {
+      const start = await serialize(async () => {
+        if (signal?.aborted) return canceled();
+        const reserve = reserveTurn(ledger, req.provider, req.prompt, clock());
+        if (!reserve) return limited();
+        await persist({ ...entry, turns: [...entry.turns, turn] }, reserve.next);
+        if (signal?.aborted || clock().toISOString().slice(0, 10) !== ledger.date) {
+          await release(turn, reserve);
+          return signal?.aborted ? canceled() : limited();
+        }
+        // Se inicia el envío después del acuse, sin esperar su respuesta en la cola.
+        return { reserve, reply: dispatch() };
+      });
+      if (!('reserve' in start)) return start;
+      const response = await start.reply;
+      return await serialize(async () => {
+        if (!response.ok) {
+          if (response.notSent) await release(turn, start.reserve);
+          else await persist(update({ ...turn, status: 'incierto' }), ledger);
+          return response;
+        }
+        const settled = settleTurn(
+          { ...start.reserve, next: ledger },
+          response.text,
+          response.usage,
+          phase !== 'independiente',
+        );
+        await persist(
+          update({ ...turn, status: 'confirmado', usage: normalizeUsage(response.usage) }),
+          settled.state,
+        );
+        warned ||= settled.warning;
+        return settled.exceeded ? { ...response, budgetExceeded: true } : response;
+      });
     } catch {
       failed = true;
       return {
@@ -129,10 +170,20 @@ export async function openJournal(
       };
     }
   };
+  const ask: Ask = (req, signal, phase) => {
+    if (failed || closing || closed || req.projectId !== projectId || !entry.providers.includes(req.provider))
+      return Promise.resolve(stop('E-POLICY', 'El registro de la consulta ya no es válido.'));
+    const operation = execute(req, signal, phase);
+    active.add(operation);
+    return operation.finally(() => active.delete(operation));
+  };
   async function finish(
     result: Pick<ConsultationResult, 'ok' | 'estimatedTokens' | 'usage'> & { code?: string },
   ) {
-    if (failed || closed) return null;
+    if (closing || closed) return null;
+    closing = true;
+    await Promise.all(active);
+    if (failed) return null;
     const message = result.ok ? 'Completada' : (result.code ?? 'E-PROVIDER');
     try {
       await persist(

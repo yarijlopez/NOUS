@@ -1,4 +1,5 @@
 // API pública de Sentinel. Los demás módulos y la raíz de composición solo importan desde aquí.
+export { watchWindowsTree, type WindowsTree } from './infrastructure/windows-tree';
 export {
   ConfirmationService,
   type Clock,

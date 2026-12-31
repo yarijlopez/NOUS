@@ -7,7 +7,8 @@ import { ProjectGate } from '../services/project-gate';
 import type { Runtime } from '../runtime';
 import { createIpcGateway } from './gateway';
 import type { SenderFacts } from './sender';
-import { registerProviderLogin, type ActiveOperation } from './provider-login';
+import { registerProviderLogin } from './provider-login';
+import { registerCancellation, type ActiveOperation } from './advisor-lifetime';
 
 const fromId = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ webContents: { fromId } }));
@@ -57,6 +58,7 @@ function fixture(mode = 'dev') {
     newCorrelationId: () => 'id',
   });
   registerProviderLogin(gateway, rt, new ProjectGate(), { login }, running, () => false);
+  registerCancellation(gateway, running);
   const call = (
     data: unknown = target,
     sender: SenderFacts = origin,
@@ -69,6 +71,37 @@ function fixture(mode = 'dev') {
   return { call, login, owner, activeProject, confirm, running, audit };
 }
 describe.runIf(process.platform === 'win32')('Acceso oficial con proveedor simulado', () => {
+  it('[RF-MODE-005] cancelar un participante exige el marco original y un agente activo de la comparación', async () => {
+    const { call, running } = fixture();
+    const controller = new AbortController();
+    const codex = new AbortController();
+    const claude = new AbortController();
+    running.set(target.projectId, {
+      controller,
+      windowId: origin.webContentsId,
+      frame: origin.frameToken,
+      done: Promise.resolve(),
+      participants: new Map([
+        ['codex', codex],
+        ['claude-code', claude],
+      ]),
+    });
+    const channel = IpcChannel.consultCancel;
+    expect(await call(target, { ...origin, frameToken: 'ajeno' }, channel)).toMatchObject({
+      ok: false,
+      error: { code: 'E-POLICY' },
+    });
+    expect(await call({ ...target, provider: 'externo' }, origin, channel)).toMatchObject({ ok: false });
+    expect(controller.signal.aborted).toBe(false);
+    expect(codex.signal.aborted).toBe(false);
+    expect(await call(target, origin, channel)).toEqual({ ok: true, value: true });
+    expect(codex.signal.aborted).toBe(true);
+    expect(claude.signal.aborted).toBe(false);
+    expect(controller.signal.aborted).toBe(false);
+    expect(await call(target, origin, channel)).toEqual({ ok: true, value: false });
+    expect(await call({ projectId: target.projectId }, origin, channel)).toEqual({ ok: true, value: true });
+    expect(controller.signal.aborted).toBe(true);
+  });
   it('[RF-SENTINEL-003] rechaza marcos secundarios, excesos, argumentos, claves y rutas del renderer', async () => {
     for (const extra of [
       { exe: 'otro' },

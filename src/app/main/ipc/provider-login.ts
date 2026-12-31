@@ -12,7 +12,7 @@ import type { AdvisorHost } from '../hosts/advisor-host';
 import type { Runtime } from '../runtime';
 import type { ProjectGate } from '../services/project-gate';
 import type { IpcGateway } from './gateway';
-import { bindAdvisorWindow } from './advisor-lifetime';
+import { bindAdvisorWindow, type ActiveOperation } from './advisor-lifetime';
 
 const loginAction: SensitiveAction<AdvisorTarget & { name: string }> = {
   id: 'agente.acceso',
@@ -26,15 +26,6 @@ const loginAction: SensitiveAction<AdvisorTarget & { name: string }> = {
     ].join('\n\n'),
   }),
 };
-
-export interface ActiveOperation {
-  login?: AdvisorTarget['provider'];
-  noteId?: string | undefined;
-  controller: AbortController;
-  windowId: number;
-  frame: string;
-  done: Promise<void>;
-}
 
 // RF-NEXUS-004. El token queda en main. La UI solo puede seleccionar un proveedor y el proyecto activo.
 export function registerProviderLogin(

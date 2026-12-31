@@ -10,7 +10,7 @@ import { makeProfile, type Profile } from './profile';
 import { capture, withCli, cancelled, Failure, requirePolicy } from './transport';
 import { codexArgs, CodexProtocol, isolateSkills } from './codex';
 import { askClaude, checkClaude, claudeArgs, claudeAuth, claudeAuthenticated } from './claude';
-import { verifyEvidence } from './evidence';
+import { verifyEvidence, type EvidenceState } from './evidence';
 import { openLogin } from './login';
 
 type Invocation = Exclude<AdvisorFrame, { type: 'cancel' }>;
@@ -28,8 +28,15 @@ const standard: AdvisorServices = {
   evidence: verifyEvidence,
   login: openLogin,
 };
-const pending =
-  'Faltan evidencias de aislamiento y cancelación aprobadas para esta versión. Las consultas están bloqueadas.';
+const evidenceInfo: Record<EvidenceState, string> = {
+  verified: '',
+  missing:
+    'Falta el acta de esta versión con los 14 controles de aislamiento y las pruebas de configuración, consultas y cancelación.',
+  unsigned: 'Se encontró un acta sin aprobación local. Se requiere una revisión independiente.',
+  invalid: 'El acta o su aprobación no corresponde a esta versión del proveedor y del adaptador.',
+  case: 'Falta un informe de la validación o cambió después de la revisión.',
+  binary: 'No se pudo confirmar que el ejecutable coincida con el de las pruebas.',
+};
 const missing = 'Abre el acceso oficial y completa el inicio de sesión en tu navegador.';
 // Cortex termina la instrucción con un bloque JSON. Comprobamos también sus
 // valores sin escapes para conservar saltos de línea tras un marcador ya filtrado.
@@ -76,18 +83,10 @@ export async function runAdvisor(
   try {
     cancelled(signal);
     if (request.type === 'login') {
-      const inspect = async () => {
-        const r = await runAdvisor({ ...request, type: 'status' }, signal, services);
-        requirePolicy(r.type === 'status');
-        return r.data;
-      };
-      const before = await inspect();
-      if (before.authentication !== 'requerida') return { v: 1, type: 'login', data: before };
-      cancelled(signal);
+      // main reserva el perfil y ejecuta ambos diagnósticos en otros dos hosts protegidos.
       await services.login(await services.profile(request), signal);
       cancelled(signal);
-      // El código de salida no acredita una sesión. Validar otra vez perfil, versión y política.
-      return { v: 1, type: 'login', data: await inspect() };
+      return { v: 1, type: 'login', data: status };
     }
     const profile = await services.profile(request);
     const codex = provider === 'codex';
@@ -97,7 +96,13 @@ export async function runAdvisor(
     )?.[1];
     requirePolicy(version);
     status.version = version;
-    const allowed = await services.evidence(profile, version);
+    const evidence = await services.evidence(profile, version);
+    const allowed = evidence === 'verified';
+    const pending =
+      evidenceInfo[evidence] +
+      (!codex && evidence === 'missing'
+        ? ' También hace falta confirmar la modalidad de uso de Claude Code.'
+        : '');
     status.isolation = allowed ? 'verificado' : 'pendiente';
     cancelled(signal);
     if (request.type === 'ask' && !allowed) throw new Failure('E-CONFIG', pending);

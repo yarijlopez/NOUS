@@ -1,11 +1,11 @@
 // RF-NEXUS-010, RF-SENTINEL-021. Una tubería de protocolo y un árbol por operación.
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { AdvisorFailure } from '../../../../shared/contracts/advisor/v1';
 
 export const errors: Record<AdvisorFailure['code'], string> = {
+  'E-PROCESS': 'No se confirmó la salida del proceso del proveedor.',
   'E-AUTH': 'Abre el flujo oficial de acceso en el perfil de NOUS.',
   'E-CONFIG': 'El proveedor no cumple la política de aislamiento de NOUS.',
   'E-CANCELLED': 'Consulta cancelada.',
@@ -39,25 +39,6 @@ export interface ProcessSpec {
   exe: string;
   cwd: string;
   env: Record<string, string>;
-}
-
-// ID propio de cada hijo, reteniendo el handle hasta su salida. Nunca se recibe un PID por IPC.
-async function stopTree(child: ChildProcessWithoutNullStreams, system: string) {
-  const pid = child.pid;
-  if (!pid || pid <= 0 || child.exitCode !== null || child.signalCode !== null) return;
-  if (process.platform === 'win32') {
-    // El sondeo 0 de libuv consulta el handle del hijo antes de usar su PID con taskkill.
-    if (!system || !child.kill(0) || child.pid !== pid) return;
-    const killer = spawn(join(system, 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], {
-      shell: false,
-      windowsHide: true,
-      stdio: 'ignore',
-      env: { SystemRoot: system },
-      timeout: 2000,
-    });
-    await once(killer, 'close').catch(() => undefined);
-  }
-  if (child.exitCode === null && child.signalCode === null) child.kill();
 }
 
 export async function* decodeFrames(stream: AsyncIterable<Buffer>) {
@@ -107,15 +88,20 @@ export async function withCli<T>(
   child.stderr.resume();
   const frames = decodeFrames(child.stdout);
   let abortHook: (() => unknown) | undefined;
+  let drain: ReturnType<typeof setTimeout> | undefined;
   let cancel = () => {};
   const interrupted = new Promise<never>((_, reject) => {
     cancel = () => {
+      const stop = () =>
+        reject(new Failure(signal.reason instanceof Failure ? signal.reason.code : 'E-CANCELLED'));
+      if (!abortHook) return stop();
+      // Solo el turno ya abierto puede consumir la confirmación de interrupción.
+      drain = setTimeout(stop, 1000);
       try {
-        void Promise.resolve(abortHook?.()).catch(() => undefined);
+        void Promise.resolve(abortHook()).catch(stop);
       } catch {
-        /* La terminación continúa. */
+        stop();
       }
-      reject(new Failure(signal.reason instanceof Failure ? signal.reason.code : 'E-CANCELLED'));
     };
     signal.addEventListener('abort', cancel, { once: true });
   });
@@ -126,9 +112,9 @@ export async function withCli<T>(
       if (!child.stdin.write(JSON.stringify(data) + '\n')) await once(child.stdin, 'drain');
     },
     async read() {
-      cancelled(signal);
+      if (!drain) cancelled(signal);
       const next = await frames.next();
-      cancelled(signal);
+      if (!drain) cancelled(signal);
       if (next.done) throw new Failure('E-PROVIDER');
       return JSON.parse(next.value) as unknown;
     },
@@ -136,20 +122,28 @@ export async function withCli<T>(
       abortHook = handler;
     },
   };
-  let result: T;
+  let result: { ok: true; value: T } | { ok: false; error: unknown };
   try {
-    result = await Promise.race([failed, interrupted, work(pipe, frames)]);
+    result = { ok: true, value: await Promise.race([failed, interrupted, work(pipe, frames)]) };
+  } catch (error) {
+    result = { ok: false, error };
   } finally {
+    clearTimeout(drain);
+    drain = undefined;
+    signal.removeEventListener('abort', cancel);
     child.stdin.end();
     await Promise.race([closed, delay(signal.aborted ? 600 : 1200)]);
     if (child.exitCode === null && child.signalCode === null) {
-      await stopTree(child, spec.env['SystemRoot'] ?? '');
+      // El Job de main recoge también los nietos tras la salida del padre.
+      // Aquí solo se termina el hijo propio por su handle, sin reutilizar un PID.
+      if (child.pid) child.kill();
       await Promise.race([closed, delay(500)]);
     }
   }
-  if (child.pid && child.exitCode === null && child.signalCode === null)
-    throw new Failure('E-PROVIDER', 'No se confirmó el cierre del proveedor.');
-  return result;
+  if (child.pid && child.exitCode === null && child.signalCode === null) throw new Failure('E-PROCESS');
+  cancelled(signal);
+  if (!result.ok) throw result.error;
+  return result.value;
 }
 
 export async function capture(spec: ProcessSpec, args: string[], signal: AbortSignal) {

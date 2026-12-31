@@ -5,9 +5,9 @@ import { bindAdvisorWindow } from '../ipc/advisor-lifetime';
 import { ConfirmationService, SecretDetector } from '../../../modules/sentinel/public';
 import { runConsultation } from '../../../modules/core/public';
 import { sensitivePrompt } from '../../../modules/nexus/public';
-import { draftSchema, previewSchema } from '../../../shared/contracts/ipc/consultations';
+import { draftSchema, previewSchema, replySchema } from '../../../shared/contracts/ipc/consultations';
 import { initialBudget } from './project-budget';
-import { consultationAction, previewConsultation, matchesPreview } from './consultations';
+import { consultationAction, previewConsultation, matchesPreview, replySteps } from './consultations';
 
 const draft = draftSchema.parse({
   projectId: '62c1ea38-6680-482d-9945-ba4c8b61c1e2',
@@ -19,6 +19,42 @@ const draft = draftSchema.parse({
 });
 const filter = new SecretDetector();
 const redact = (s: string) => filter.redact(s).text;
+it('[RF-MODE-005] [RF-CORTEX-011] conserva las métricas por respuesta y entrega solo el texto filtrado', () => {
+  const first = {
+    provider: 'codex' as const,
+    phase: 'independiente' as const,
+    text: ['password', 'señuelo_local'].join('='),
+    durationMs: 250,
+    estimatedTokens: 100,
+    usage: {
+      measurement: 'medido' as const,
+      inputTokens: 80,
+      outputTokens: 4,
+      breakdown: { cacheReadTokens: 50, cacheWriteTokens: null, reasoningTokens: 3 },
+    },
+  };
+  const unknown = { measurement: 'no_disponible' as const, inputTokens: null, outputTokens: null };
+  const second = {
+    ...first,
+    provider: 'claude-code' as const,
+    text: 'B',
+    usage: unknown,
+    estimatedTokens: 44,
+    durationMs: null,
+  };
+  const steps = replySteps([first, second], redact);
+  const reply = { ok: true, message: 'Completada', estimatedTokens: 144, usage: unknown, steps };
+  expect(replySchema.parse(reply).steps).toEqual([{ ...first, text: redact(first.text) }, second]);
+  expect(JSON.stringify(steps)).not.toContain('señuelo_local');
+  for (const patch of [
+    { durationMs: -2 },
+    { estimatedTokens: 1.5 },
+    { usage: { ...unknown, inputTokens: 1 } },
+    { approved: true },
+  ]) {
+    expect(replySchema.safeParse({ ...reply, steps: [{ ...first, ...patch }] }).success).toBe(false);
+  }
+});
 describe('Consulta con una nota manual aprobada', () => {
   const ref = { id: '73b5eb91-ad49-46c8-bdb4-f6b22dc88a94', version: 4 };
   const note = {

@@ -13,6 +13,8 @@ import { TaskNotePicker } from '../views/TaskNotePicker';
 import { Glyph } from './Glyph';
 import { Nucleo } from './Inicio';
 import { Orbita } from './Orbita';
+import { Comparison } from './Comparison';
+import { agentName, hasPatch, tokenLabel } from './replies';
 
 const options: Record<Draft['mode'], string> = {
   manual: 'Manual',
@@ -22,7 +24,6 @@ const options: Record<Draft['mode'], string> = {
   revision_cruzada: 'Revisión cruzada',
   consejo: 'Consejo',
 };
-export const agentName = (id: AdvisorProvider) => (id === 'codex' ? 'Codex' : 'Claude Code');
 interface Props {
   projectId: string;
   full: boolean;
@@ -73,6 +74,8 @@ export function Assistant({
   const [statuses, setStatuses] = useState<AdvisorStatus[]>([]);
   const [reply, answer] = useState<Reply>();
   const [busy, work] = useState('');
+  const [stopping, setStopping] = useState<AdvisorProvider[]>([]);
+  const [finished, setFinished] = useState<AdvisorProvider[]>([]);
   const [error, report] = useState('');
   const body = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -144,6 +147,8 @@ export function Assistant({
     }
   }
   async function send(p: Preview) {
+    setStopping([]);
+    setFinished([]);
     sending(true);
     work('Esperando confirmación…');
     report('');
@@ -160,8 +165,29 @@ export function Assistant({
     } catch {
       report('La consulta se interrumpió. Comprueba el historial antes de repetirla.');
     } finally {
+      tick.current++;
       sending(false);
       work('');
+    }
+  }
+  async function cancel(provider?: AdvisorProvider) {
+    const generation = tick.current;
+    if (provider) setStopping((previous) => [...previous, provider]);
+    try {
+      const result = await api.cancel(projectId, provider);
+      if (generation !== tick.current) return;
+      if (!result.ok) {
+        if (provider) setStopping((previous) => previous.filter((id) => id !== provider));
+        report(result.error.message);
+      } else if (!result.value) {
+        if (provider) setFinished((previous) => [...previous, provider]);
+        else report(t('comparar.finalizada'));
+      } else if (!provider) report(t('comparar.cancelando'));
+    } catch {
+      if (generation === tick.current) {
+        if (provider) setStopping((previous) => previous.filter((id) => id !== provider));
+        report(t('comparar.sinConfirmar'));
+      }
     }
   }
   if (!show) return null;
@@ -182,7 +208,7 @@ export function Assistant({
         <Nucleo />
         <h2>
           {reply && mode === 'comparar'
-            ? 'Comparar respuestas'
+            ? t('comparar.titulo')
             : task
               ? t('accion.nuevaTarea')
               : 'Asistente de NOUS'}
@@ -412,6 +438,7 @@ export function Assistant({
                 )
               )}
               {preview.sharing && <p>Los participantes compartirán extractos de sus respuestas.</p>}
+              {preview.mode === 'comparar' && <p>{t('comparar.paralelo')}</p>}
             </div>
             {!reply && (
               <>
@@ -445,24 +472,30 @@ export function Assistant({
                   </div>
                 )}
                 {busy === 'Consultando…' ? (
-                  <button
-                    className="ai-primary"
-                    onClick={() =>
-                      void api
-                        .cancel(projectId)
-                        .then((r) =>
-                          report(
-                            r.ok
-                              ? r.value
-                                ? 'Cancelación solicitada.'
-                                : 'Ya no hay una consulta activa.'
-                              : r.error.message,
-                          ),
-                        )
-                    }
-                  >
-                    Cancelar consulta
-                  </button>
+                  <div className="consult-actions flex-wrap">
+                    {preview.mode === 'comparar' &&
+                      preview.providers.map((id) => (
+                        <button
+                          key={id}
+                          className="enlace"
+                          type="button"
+                          disabled={stopping.includes(id)}
+                          onClick={() => void cancel(id)}
+                        >
+                          {t(
+                            finished.includes(id)
+                              ? 'comparar.agenteFinalizado'
+                              : stopping.includes(id)
+                                ? 'comparar.cancelandoAgente'
+                                : 'comparar.cancelarAgente',
+                            { agente: agentName(id) },
+                          )}
+                        </button>
+                      ))}
+                    <button className="ai-primary" type="button" onClick={() => void cancel()}>
+                      {t('comparar.cancelar')}
+                    </button>
+                  </div>
                 ) : (
                   <div className="consult-actions">
                     <button className="enlace" disabled={!!busy} onClick={reset}>
@@ -481,25 +514,25 @@ export function Assistant({
             )}
             {reply && (
               <>
-                {reply.steps.map((s, i) => (
-                  <article className={'opinion ' + (s.provider === 'codex' ? 'codex' : 'claude')} key={i}>
-                    <b>
-                      {agentName(s.provider)} · {s.phase}
-                    </b>
-                    <p className="response-text">{s.text}</p>
-                    {/(?:^|\n)(?:--- \S|diff --git |[ \t]*```(?:diff|patch))/iu.test(s.text) && (
-                      <button type="button" className="ai-primary" onClick={() => reviewPatch(s.text)}>
-                        Revisar cambios propuestos
-                      </button>
-                    )}
-                  </article>
-                ))}
-                <small>
-                  {reply.message} ·{' '}
-                  {reply.usage.inputTokens !== null && reply.usage.outputTokens !== null
-                    ? String(reply.usage.inputTokens + reply.usage.outputTokens)
-                    : '≈ ' + reply.estimatedTokens}{' '}
-                  tokens
+                {preview.mode === 'comparar' ? (
+                  <Comparison steps={reply.steps} reviewPatch={reviewPatch} />
+                ) : (
+                  reply.steps.map((s, i) => (
+                    <article className={'opinion ' + (s.provider === 'codex' ? 'codex' : 'claude')} key={i}>
+                      <b>
+                        {agentName(s.provider)} · {t(`turno.${s.phase}`)}
+                      </b>
+                      <p className="response-text">{s.text}</p>
+                      {hasPatch(s.text) && (
+                        <button type="button" className="ai-primary" onClick={() => reviewPatch(s.text)}>
+                          {t('tarea.revisarParche')}
+                        </button>
+                      )}
+                    </article>
+                  ))
+                )}
+                <small role={reply.ok ? 'status' : 'alert'} className={reply.ok ? undefined : 'warn'}>
+                  {reply.message} · {tokenLabel(reply)}
                 </small>
               </>
             )}

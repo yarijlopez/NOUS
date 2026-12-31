@@ -18,11 +18,16 @@ import { ProjectIdInput, IssuedTokenSchema } from '../../../shared/contracts/ipc
 import { fail, ok } from '../../../shared/kernel/result';
 import type { Runtime } from '../runtime';
 import { AdvisorHost } from '../hosts/advisor-host';
-import { registerProviderLogin, type ActiveOperation } from './provider-login';
-import { bindAdvisorWindow } from './advisor-lifetime';
+import { registerProviderLogin } from './provider-login';
+import { bindAdvisorWindow, registerCancellation, type ActiveOperation } from './advisor-lifetime';
 import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
-import { consultationAction as action, matchesPreview, previewConsultation } from '../services/consultations';
+import {
+  consultationAction as action,
+  matchesPreview,
+  previewConsultation,
+  replySteps,
+} from '../services/consultations';
 import { ProjectNotesService } from '../services/project-notes';
 
 import { loadBudget, saveBudget } from '../services/project-budget';
@@ -217,21 +222,7 @@ export function registerConsultations(
       return rt.confirmations.request(action, p, { projectId: p.projectId }, origin, correlationId);
     },
   });
-  gateway.register({
-    channel: IpcChannel.consultCancel,
-    kind: 'orden',
-    input: ProjectIdInput,
-    output: z.boolean(),
-    maxPerSecond: 6,
-    handle({ projectId }, { correlationId, origin }) {
-      const c = running.get(projectId);
-      if (!c || c.login) return ok(false);
-      if (c.windowId !== origin.webContentsId || c.frame !== origin.frameToken)
-        return fail('E-POLICY', 'Consulta de otra ventana.', correlationId);
-      c.controller.abort();
-      return ok(true);
-    },
-  });
+  registerCancellation(gateway, running);
   gateway.register({
     channel: IpcChannel.consultSubmit,
     kind: 'sensible',
@@ -249,8 +240,12 @@ export function registerConsultations(
       const controller = new AbortController();
       if (closing || running.has(projectId)) return conflict(correlationId);
       const done = Promise.withResolvers<undefined>();
+      const participants = new Map(
+        (p.mode === 'comparar' ? p.providers : []).map((provider) => [provider, new AbortController()]),
+      );
       running.set(projectId, {
         controller,
+        participants,
         noteId: p.note?.id,
         windowId: origin.webContentsId,
         frame: origin.frameToken,
@@ -301,7 +296,10 @@ export function registerConsultations(
             onBudgetWarning: () => {
               warned = true;
             },
-            ask: journal.ask,
+            participantSignal: (provider) => participants.get(provider)?.signal,
+            ask: (req, signal, phase) =>
+              journal.ask(req, signal, phase).finally(() => participants.delete(req.provider)),
+            monotonicMs: () => performance.now(),
             redact,
           },
           controller.signal,
@@ -326,7 +324,7 @@ export function registerConsultations(
         };
         const response: Reply = {
           ...summary,
-          steps: result.steps.map(({ provider, phase, text }) => ({ provider, phase, text: redact(text) })),
+          steps: replySteps(result.steps, redact),
         };
         await rt.audit({
           actor: 'sistema',

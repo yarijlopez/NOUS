@@ -8,6 +8,16 @@ Con un proyecto activo, «Nueva tarea» y «Preparar consulta» en el Centro de 
 
 La prueba de Electron con dos proyectos cubre ambos accesos, el foco al abrir y cerrar con el teclado, el bloqueo del envío en pruebas y los dos temas. El alcance de RF-MODE-004 sigue limitado a texto. La [validación de proveedores](../poc/PoC-04-05-advisor.md) continúa abierta.
 
+## Comparar en la terminal y en Nueva tarea
+
+La vista previa muestra los dos destinatarios y avisa del envío en paralelo. Ambos perfiles deben tener sesión y aislamiento verificados antes de enviar. Cada participante recibe el mismo contexto base sin la respuesta del otro. Las reservas y liquidaciones del proyecto se escriben por turno y en orden, aunque las respuestas lleguen a la vez o en orden inverso. Una reserva se libera únicamente si se confirma que su envío nunca se inició. Si se pierde el acuse del almacenamiento, el diario se detiene para evitar sobrescribir datos inciertos.
+
+Una vez iniciada la comparación, se puede cancelar un participante o toda la consulta desde la ventana que la inició. El fallo ordinario de una llamada permite consultar la respuesta de la otra. Un exceso de presupuesto o un fallo de cierre del árbol detienen el resto del grupo. Los dos turnos podrían haber consumido cuota para entonces. El consumo confirmado se conserva también si se descarta una respuesta tardía.
+
+Cada columna muestra duración local y tokens del participante. El tiempo incluye la reserva y el registro. La selección inicial es «Ninguna». Solo la respuesta seleccionada permite abrir la revisión de su parche. La elección desaparece al cerrar la vista. Revisar un parche no escribe en el proyecto.
+
+La prueba de componente `tests/e2e/compare.spec.ts` usa respuestas simuladas en Electron, con ratón, teclado y vistas clara, oscura y compacta. La prueba de integración en PostgreSQL comprueba el historial de los seis modos con participantes simulados. RF-MODE-005 sigue abierto hasta comprobar ambos proveedores reales, verificar las propuestas, registrar la elección y completar el flujo de aprobación y aplicación.
+
 ## Consumo por proyecto
 
 En Configuración, con un proyecto seleccionado, se pueden indicar máximos de tokens para el proyecto por día UTC, para cada proveedor por día y para cada turno. Dejar un campo en blanco desactiva únicamente ese tope. El aviso se configura como porcentaje de cada límite. La consulta mantiene además su propio presupuesto. Guardar exige confirmación nativa y se verifica la versión. Una propuesta anterior al cambio pierde validez.

@@ -40,12 +40,40 @@ const auth = z.object({
   authMethod: z.string(),
   analyticsDisabled: z.literal(true),
 });
-const envelope = z.object({ type: z.string(), subtype: z.string().optional() });
+const session = z.string().max(256).regex(/^\S+$/);
+const envelope = z.object({
+  type: z.string(),
+  subtype: z.string().optional(),
+  session_id: session.optional(),
+  parent_tool_use_id: z.null().optional(),
+  pending_permission_requests: empty.optional(),
+});
 const control = z.object({
   type: z.literal('control_response'),
-  response: z.object({ request_id: z.string(), subtype: z.literal('success'), response: z.unknown() }),
+  response: z.object({
+    request_id: z.string(),
+    subtype: z.literal('success'),
+    pending_permission_requests: empty.optional(),
+    response: z.unknown(),
+  }),
 });
-const init = z.object({
+// El catálogo completo se anuncia en system/init. Si initialize adelanta algún
+// campo, comprobarlo antes de enviar la pregunta, incluso en el diagnóstico.
+const surface = z.object({
+  tools: empty,
+  mcp_servers: empty,
+  slash_commands: empty,
+  terminal_slash_commands: empty.optional(),
+  plugins: empty,
+  skills: empty,
+  permissionMode: z.literal('dontAsk'),
+  plugin_errors: empty.optional(),
+  hooks: z.union([empty, z.strictObject({})]).optional(),
+  hooks_applied: z.literal(false).optional(),
+  sdk_mcp_manifests_parked: z.strictObject({}).optional(),
+  pending_permission_requests: empty.optional(),
+});
+const init = surface.partial().extend({
   commands: empty,
   current_permission_mode: z.literal('dontAsk'),
   claude_code_version: z.string(),
@@ -56,22 +84,27 @@ const settings = z.object({
   effective: z.strictObject({ disableAllHooks: z.literal(true) }),
   sources: z.array(z.object({ source: z.literal('flagSettings') })).length(1),
 });
-const system = z.object({
+const system = surface.extend({
   type: z.literal('system'),
   subtype: z.literal('init'),
-  session_id: z.string().min(1),
-  tools: empty,
-  mcp_servers: empty,
-  slash_commands: empty,
-  plugins: empty,
-  skills: empty,
-  permissionMode: z.literal('dontAsk'),
+  session_id: session,
+});
+const receipt = z.object({ still_queued: empty, cancelled: z.array(z.string()).optional() });
+const assistant = z.object({
+  message: z.object({
+    content: z.array(z.object({ type: z.enum(['text', 'thinking', 'redacted_thinking']) })),
+    stop_reason: z.enum(['end_turn', 'stop_sequence', 'max_tokens', 'refusal']).nullish(),
+  }),
+});
+const rate = z.object({
+  rate_limit_info: z.object({ status: z.enum(['allowed', 'allowed_warning', 'rejected']) }),
 });
 const nonnegative = z.int().nonnegative();
 const result = z.object({
-  session_id: z.string(),
+  session_id: session,
   subtype: z.string(),
   is_error: z.boolean(),
+  permission_denials: empty.optional(),
   result: z.string().max(64_000).optional(),
   usage: z
     .object({
@@ -89,15 +122,28 @@ export function claudeAuthenticated(json: string, config: string) {
   requirePolicy(state.data.authMethod === 'claude.ai');
   return true;
 }
+function readEnvelope(data: unknown) {
+  const parsed = envelope.safeParse(data);
+  requirePolicy(parsed.success);
+  return parsed.data;
+}
+function isHeartbeat(msg: z.infer<typeof envelope>) {
+  return (
+    (msg.type === 'system' && msg.subtype === 'ui_invalidate') ||
+    (msg.type === 'keep_alive' && msg.subtype === undefined)
+  );
+}
+function readControl(data: unknown, id: string) {
+  const parsed = control.safeParse(data);
+  requirePolicy(parsed.success && parsed.data.response.request_id === id);
+  return parsed.data.response.response;
+}
 async function request(pipe: Pipe, id: string, subtype: string) {
   await pipe.send({ type: 'control_request', request_id: id, request: { subtype } });
   for (;;) {
     const data = await pipe.read();
-    const msg = envelope.parse(data);
-    if ((msg.type === 'system' && msg.subtype === 'ui_invalidate') || msg.type === 'keep_alive') continue;
-    const r = control.parse(data).response;
-    requirePolicy(r.request_id === id);
-    return r.response;
+    if (isHeartbeat(readEnvelope(data))) continue;
+    return readControl(data, id);
   }
 }
 export async function checkClaude(pipe: Pipe, version: string) {
@@ -109,40 +155,63 @@ export async function checkClaude(pipe: Pipe, version: string) {
 }
 
 export async function askClaude(pipe: Pipe, prompt: string): Promise<AdvisorReply> {
-  pipe.onCancel(() =>
-    pipe.send({ type: 'control_request', request_id: '4', request: { subtype: 'interrupt' } }),
-  );
-  await pipe.send({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null });
+  let interrupted = false;
+  let finished = false;
+  pipe.onCancel(() => {
+    if (interrupted || finished) return;
+    interrupted = true;
+    return pipe.send({
+      type: 'control_request',
+      request_id: '4',
+      request: { subtype: 'interrupt', cancel_queued: true },
+    });
+  });
+  try {
+    if (interrupted) throw new Failure('E-CANCELLED');
+    await pipe.send({ type: 'user', message: { role: 'user', content: prompt }, parent_tool_use_id: null });
+    return await readTurn(pipe, () => interrupted);
+  } finally {
+    finished = true;
+  }
+}
+
+async function readTurn(pipe: Pipe, interrupted: () => boolean): Promise<AdvisorReply> {
   let sessionId: string | undefined;
   for (;;) {
     const data = await pipe.read();
-    const message = envelope.parse(data);
-    if (message.type === 'control_request') throw new Failure('E-CONFIG');
+    const message = readEnvelope(data);
+    if (message.session_id !== undefined && sessionId !== undefined)
+      requirePolicy(message.session_id === sessionId);
+    if (isHeartbeat(message)) continue;
+    if (message.type === 'control_response') {
+      requirePolicy(interrupted() && receipt.safeParse(readControl(data, '4')).success);
+      throw new Failure('E-CANCELLED');
+    }
     if (message.type === 'system' && message.subtype === 'init') {
       const verified = system.safeParse(data);
       requirePolicy(!sessionId && verified.success);
       sessionId = verified.data.session_id;
+      continue;
     }
+    requirePolicy(sessionId && message.session_id === sessionId);
+    if (message.type === 'system' && message.subtype === 'thinking_tokens') continue;
     if (message.type === 'assistant') {
-      const response = z
-        .object({
-          session_id: z.string(),
-          message: z.object({ content: z.array(z.object({ type: z.string() })) }),
-        })
-        .parse(data);
-      requirePolicy(
-        response.session_id === sessionId &&
-          response.message.content.every((c) => ['text', 'thinking', 'redacted_thinking'].includes(c.type)),
-      );
+      requirePolicy(assistant.safeParse(data).success);
+      continue;
     }
     if (message.type === 'rate_limit_event') {
-      const rate = z.object({ rate_limit_info: z.object({ status: z.string() }) }).parse(data);
-      if (rate.rate_limit_info.status === 'rejected') throw new Failure('E-RATE');
+      const limit = rate.safeParse(data);
+      requirePolicy(limit.success);
+      if (limit.data.rate_limit_info.status === 'rejected') throw new Failure('E-RATE');
+      continue;
     }
-    if (message.type !== 'result') continue;
-    const turn = result.parse(data);
+    requirePolicy(message.type === 'result');
+    const parsed = result.safeParse(data);
+    requirePolicy(parsed.success);
+    // Un resultado tardío no confirma la interrupción. El transporte acota la espera del recibo.
+    if (interrupted()) continue;
+    const turn = parsed.data;
     if (turn.subtype !== 'success' || turn.is_error || !turn.result?.trim()) throw new Failure('E-PROVIDER');
-    requirePolicy(turn.session_id === sessionId);
     return { ok: true, text: turn.result, usage: claudeUsage(turn.usage) };
   }
 }
