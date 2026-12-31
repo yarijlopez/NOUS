@@ -58,6 +58,13 @@ export interface SettingsRepository {
   ): Promise<void>;
   resetGlobal(key: string): Promise<boolean>;
   getForProject(projectId: string, keys: readonly string[]): Promise<SettingRecord[]>;
+  /** Actualiza todas las claves del mismo proyecto en una sola operación atómica. */
+  setProjectBatch(
+    projectId: string,
+    entries: readonly Pick<SettingRecord, 'key' | 'value' | 'schemaVersion'>[],
+    via: SettingUpdatedVia,
+    at: Date,
+  ): Promise<void>;
   setForProject(
     projectId: string,
     key: string,

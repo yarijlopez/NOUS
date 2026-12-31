@@ -124,6 +124,35 @@ export function createProjectRepository(db: Db): ProjectRepository {
 }
 
 export function createSettingsRepository(db: Db): SettingsRepository {
+  // Una sola sentencia INSERT … ON CONFLICT evita estados parciales entre claves relacionadas.
+  const writeProject: SettingsRepository['setProjectBatch'] = async (projectId, entries, via, at) => {
+    if (!entries.length) return;
+    if (new Set(entries.map((e) => e.key)).size !== entries.length)
+      throw new Error('Claves duplicadas en la configuración del proyecto.');
+    await db
+      .insert(settings)
+      .values(
+        entries.map(({ key, value, schemaVersion }) => ({
+          id: crypto.randomUUID(),
+          scope: 'proyecto',
+          projectId,
+          key,
+          value,
+          schemaVersion,
+          updatedVia: via,
+          updatedAt: at,
+        })),
+      )
+      .onConflictDoUpdate({
+        target: [settings.scope, settings.projectId, settings.agentId, settings.key],
+        set: {
+          value: sql`excluded."value"`,
+          schemaVersion: sql`excluded."schema_version"`,
+          updatedVia: via,
+          updatedAt: at,
+        },
+      });
+  };
   const map = (r: typeof settings.$inferSelect) => ({
     key: r.key,
     value: r.value,
@@ -178,23 +207,9 @@ export function createSettingsRepository(db: Db): SettingsRepository {
       return rows.map(map);
     },
     async setForProject(projectId, key, value, schemaVersion, via, at) {
-      await db
-        .insert(settings)
-        .values({
-          id: crypto.randomUUID(),
-          scope: 'proyecto',
-          projectId,
-          key,
-          value,
-          schemaVersion,
-          updatedVia: via,
-          updatedAt: at,
-        })
-        .onConflictDoUpdate({
-          target: [settings.scope, settings.projectId, settings.agentId, settings.key],
-          set: { value, schemaVersion, updatedVia: via, updatedAt: at },
-        });
+      await writeProject(projectId, [{ key, value, schemaVersion }], via, at);
     },
+    setProjectBatch: writeProject,
   };
 }
 

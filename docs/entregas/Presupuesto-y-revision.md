@@ -16,6 +16,14 @@ La vista previa incluye la estimación del plan con las instrucciones de cada tu
 
 El registro diario separa mediciones, estimaciones y reservas. Si el proceso pierde una respuesta, mantiene la reserva hasta el fin del día. El turno pertenece al día UTC del envío. Los intercambios, revisiones y síntesis se desglosan sin sumarlos dos veces. El registro se conserva en la configuración del proyecto y es independiente de las últimas 50 consultas. El cambio de día no recupera llamadas anteriores al despliegue, ni proporciona una serie histórica diaria. El futuro libro de consumo de Memory deberá cubrir esa persistencia y todas las categorías de caché y razonamiento que informe cada proveedor.
 
+### Historial y consumo ante una interrupción
+
+NOUS escribe el historial y el presupuesto de un mismo proyecto juntos en PostgreSQL. La reserva y el intento pendiente se confirman antes de entregar un turno al proceso auxiliar. Al recibir una respuesta, el consumo y el estado del turno se actualizan juntos. Las preguntas, el texto de la terminal y las respuestas siguen fuera de estas dos claves de configuración.
+
+Si el proceso principal constata que no intentó entregar la petición, libera la reserva y retira el intento en una sola operación. Esto cubre la cancelación durante la búsqueda del ejecutable y el cambio de día mientras se registraba la reserva. Una entrega dudosa conserva el saldo reservado. El auxiliar carece de permiso para declarar por sí mismo que no hubo envío. Si se pierde la confirmación de PostgreSQL, el cierre no vuelve a escribir el estado de memoria ni repite la consulta. En un cierre normal, tras detener el auxiliar, NOUS espera hasta tres segundos adicionales para terminar el registro.
+
+Las pruebas de integración en `tests/integration/memory.test.ts` verifican la reversión del lote, el aislamiento entre dos proyectos, la lectura del registro desde otro repositorio y el consumo de los seis modos con respuestas sintéticas. Se comprueban las mediciones por fase, incluido el trabajo auxiliar. Estas pruebas no certifican un reinicio forzado de Windows, el aislamiento de proveedores reales ni sus mediciones de cuota.
+
 ## Propuestas de cambios
 
 El botón Revisar parche abre un revisor de texto con un proyecto activo. Admite un diff unificado de modificaciones a archivos de texto existentes. También se puede abrir desde una respuesta de IA que contenga un diff. La usuaria selecciona por archivo o por bloque. Preparar selección reconstruye los bloques aceptados y ajusta su numeración. Al cerrar se descarta el texto. Solo se audita el número de bloques preparados y el proyecto.

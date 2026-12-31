@@ -1,8 +1,7 @@
 import { join } from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { webContents } from 'electron';
 import { z } from 'zod';
-import { UNKNOWN_USAGE } from '../../../modules/cortex/public';
+import { loadHistory, openJournal } from '../services/consultation-journal';
 import { runConsultation } from '../../../modules/core/public';
 import type { SecretDetector, SensitiveAction } from '../../../modules/sentinel/public';
 import { AdvisorStatusSchema, AdvisorTargetSchema } from '../../../shared/contracts/advisor/v1';
@@ -12,19 +11,18 @@ import {
   previewSchema,
   historySchema,
   replySchema,
-  type ConsultationHistory,
   type Preview,
   type Reply,
 } from '../../../shared/contracts/ipc/consultations';
 import { ProjectIdInput, IssuedTokenSchema } from '../../../shared/contracts/ipc/schemas';
 import { fail, ok } from '../../../shared/kernel/result';
-import type { Runtime, CoreServices } from '../runtime';
+import type { Runtime } from '../runtime';
 import { AdvisorHost } from '../hosts/advisor-host';
 import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
 import { matchesPreview, previewConsultation } from '../services/consultations';
 
-import { loadBudget, saveBudget, reserveTurn, settleTurn } from '../services/project-budget';
+import { loadBudget, saveBudget } from '../services/project-budget';
 import {
   budgetSchema,
   budgetChangeSchema,
@@ -46,11 +44,6 @@ const limitAction: SensitiveAction<BudgetChange & { name: string }> = {
     ].join('\n'),
   }),
 };
-const historyKey = 'studio.consultas.v1';
-async function history(c: CoreServices, id: string) {
-  const [row] = await c.memory.settings.getForProject(id, [historyKey]);
-  return historySchema.parse(row?.value ?? []);
-}
 const action: SensitiveAction<Preview> = {
   id: 'consulta.compartir',
   describe: (p) => ({
@@ -81,7 +74,11 @@ export function registerConsultations(
   gate: ProjectGate,
   detector: SecretDetector,
 ) {
-  const running = new Map<string, { controller: AbortController; windowId: number; frame: string }>();
+  let closing = false;
+  const running = new Map<
+    string,
+    { controller: AbortController; windowId: number; frame: string; done: Promise<void> }
+  >();
   const host = new AdvisorHost({
     entry: join(__dirname, 'advisor-host.js'),
     environmentRoot: rt.environment.environmentRoot,
@@ -171,11 +168,12 @@ export function registerConsultations(
     input: ProjectIdInput,
     output: historySchema,
     maxPerSecond: 8,
-    async handle({ projectId }, { correlationId }) {
-      const c = await active(projectId);
-      if (!c) return conflict(correlationId);
-      return ok(await history(c, projectId));
-    },
+    handle: ({ projectId }, { correlationId }) =>
+      gate.run(async () => {
+        const c = await active(projectId);
+        if (!c) return conflict(correlationId);
+        return ok(await loadHistory(c.memory.settings, projectId));
+      }),
   });
   gateway.register({
     channel: IpcChannel.consultPreview,
@@ -258,8 +256,14 @@ export function registerConsultations(
     async handle({ preview: p }, { correlationId, origin }) {
       const projectId = p.projectId;
       const controller = new AbortController();
-      if (running.has(projectId)) return conflict(correlationId);
-      running.set(projectId, { controller, windowId: origin.webContentsId, frame: origin.frameToken });
+      if (closing || running.has(projectId)) return conflict(correlationId);
+      const done = Promise.withResolvers<undefined>();
+      running.set(projectId, {
+        controller,
+        windowId: origin.webContentsId,
+        frame: origin.frameToken,
+        done: done.promise,
+      });
       const owner = webContents.fromId(origin.webContentsId);
       const cancel = () => controller.abort();
       owner?.once('destroyed', cancel);
@@ -267,7 +271,7 @@ export function registerConsultations(
       try {
         const c = await gate.run(() => active(projectId));
         if (!c) return conflict(correlationId);
-        let ledger = await loadBudget(c.memory.settings, projectId);
+        const ledger = await loadBudget(c.memory.settings, projectId);
         if (
           !owner ||
           owner.mainFrame.frameToken !== origin.frameToken ||
@@ -286,27 +290,9 @@ export function registerConsultations(
             'Los perfiles elegidos deben estar conectados y con aislamiento verificado.',
             correlationId,
           );
-        const records = await history(c, projectId);
-        const entry: ConsultationHistory[number] = {
-          ok: false,
-          id: randomUUID(),
-          at: new Date().toISOString(),
-          mode: p.mode,
-          providers: p.providers,
-          usage: UNKNOWN_USAGE,
-          estimatedTokens: 0,
-          message: 'Sin confirmar',
-          turns: [],
-        };
-        const save = () =>
-          c.memory.settings.setForProject(
-            projectId,
-            historyKey,
-            [entry, ...records].slice(0, 50),
-            1,
-            'sistema',
-            new Date(),
-          );
+        const journal = await openJournal(c.memory.settings, ledger, p, (req, signal) =>
+          host.ask(req, signal),
+        );
         let warned = false;
         const result = await runConsultation(
           {
@@ -324,76 +310,19 @@ export function registerConsultations(
             onBudgetWarning: () => {
               warned = true;
             },
-            ask: async (req, signal, phase) => {
-              // El identificador y el intento quedan registrados ANTES del envío.
-              // Una caída deja el turno pendiente y nunca fuerza su repetición.
-              const turn: ConsultationHistory[number]['turns'][number] = {
-                provider: req.provider,
-                phase: phase ?? 'independiente',
-                status: 'pendiente',
-                inputChars: req.prompt.length,
-                usage: UNKNOWN_USAGE,
-              };
-              entry.turns.push(turn);
-              await save();
-              if (signal?.aborted) {
-                entry.turns.pop();
-                await save();
-                return {
-                  ok: false as const,
-                  notSent: true,
-                  code: 'E-CANCELLED',
-                  message: 'Cancelado antes del envío.',
-                };
-              }
-              const reserve = reserveTurn(ledger, req.provider, req.prompt);
-              if (!reserve) {
-                entry.turns.pop();
-                await save();
-                return {
-                  ok: false as const,
-                  notSent: true,
-                  code: 'E-BUDGET',
-                  message: 'Presupuesto insuficiente o cambio de día. Prepara una vista previa nueva.',
-                };
-              }
-              await saveBudget(c.memory.settings, reserve.next);
-              if (signal?.aborted) {
-                entry.turns.pop();
-                await saveBudget(c.memory.settings, { ...ledger, revision: reserve.next.revision + 1 });
-                await save();
-                return {
-                  ok: false as const,
-                  notSent: true,
-                  code: 'E-CANCELLED',
-                  message: 'Cancelado antes de enviar.',
-                };
-              }
-              const response = await host.ask(req, signal);
-              turn.status = response.ok ? 'confirmado' : 'incierto';
-              if (response.ok) {
-                turn.usage = response.usage;
-                const settled = settleTurn(
-                  reserve,
-                  response.text,
-                  response.usage,
-                  turn.phase !== 'independiente',
-                );
-                ledger = settled.state;
-                warned ||= settled.warning;
-                await saveBudget(c.memory.settings, ledger);
-                if (settled.exceeded) {
-                  await save();
-                  return { ...response, budgetExceeded: true };
-                }
-              }
-              await save();
-              return response;
-            },
+            ask: journal.ask,
             redact,
           },
           controller.signal,
         );
+        const entry = await journal.finish(result);
+        if (!entry)
+          return fail(
+            'E-DB',
+            'No se confirmó el registro de consumo. Revisa el historial antes de repetir.',
+            correlationId,
+          );
+        warned ||= entry.warned;
         const summary = {
           ok: result.ok,
           estimatedTokens: result.estimatedTokens,
@@ -408,8 +337,6 @@ export function registerConsultations(
           ...summary,
           steps: result.steps.map(({ provider, phase, text }) => ({ provider, phase, text: redact(text) })),
         };
-        Object.assign(entry, summary, { message: result.ok ? 'Completada' : result.code });
-        await save();
         await rt.audit({
           actor: 'sistema',
           action: 'consulta.finalizada',
@@ -422,14 +349,26 @@ export function registerConsultations(
         owner?.off('destroyed', cancel);
         owner?.off('did-start-loading', cancel);
         running.delete(projectId);
+        done.resolve(undefined);
       }
     },
   });
   return {
     busy: (project: string) => running.has(project),
     async dispose() {
-      for (const item of running.values()) item.controller.abort();
+      closing = true;
+      const current = [...running.values()];
+      for (const item of current) item.controller.abort();
       await host.dispose();
+      if (!current.length) return;
+      // El host puede haber terminado mientras sigue en curso la liquidación en PostgreSQL.
+      const grace = Promise.withResolvers<undefined>();
+      const timer = setTimeout(() => grace.resolve(undefined), 3000);
+      try {
+        await Promise.race([Promise.allSettled(current.map((item) => item.done)), grace.promise]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
   };
 }

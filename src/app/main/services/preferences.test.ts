@@ -18,6 +18,7 @@ function fakeSettings(): SettingsRepository & { map: Map<string, unknown> } {
     resetGlobal: (k) => Promise.resolve(map.delete(k)),
     getForProject: () => Promise.resolve([]),
     setForProject: () => Promise.resolve(),
+    setProjectBatch: () => Promise.resolve(),
   } as SettingsRepository & { map: Map<string, unknown> };
 }
 

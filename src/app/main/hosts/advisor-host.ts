@@ -28,6 +28,9 @@ const blocked = (code: AdvisorFailure['code'], message: string): AdvisorFailure 
   code,
   message,
 });
+// Señal estrictamente local, nunca aceptada desde el auxiliar ni el proveedor.
+type LocalFailure = AdvisorFailure & { notSent?: true };
+const unsent = (failure: AdvisorFailure): LocalFailure => ({ ...failure, notSent: true });
 const abort = () => blocked('E-CANCELLED', 'Operación cancelada.');
 const unavailable = () => blocked('E-PROVIDER', 'El proceso de consulta no respondió correctamente.');
 
@@ -69,14 +72,16 @@ export class AdvisorHost {
           : null,
     });
   }
-  async ask(input: AdvisorAsk, signal?: AbortSignal): Promise<AdvisorReply> {
+  async ask(input: AdvisorAsk, signal?: AbortSignal): Promise<AdvisorReply | LocalFailure> {
+    if (signal?.aborted) return unsent(abort());
     const parsed = AdvisorAskSchema.safeParse(input);
     if (!parsed.success || sensitivePrompt(parsed.data.prompt, this.detector))
-      return blocked('E-VALIDATION', 'Revisa el texto y la selección de la consulta.');
+      return unsent(blocked('E-VALIDATION', 'Revisa el texto y la selección de la consulta.'));
     if (!this.opts.enabled || this.disposed)
-      return blocked('E-CONFIG', 'Este entorno no admite consultas reales.');
-    const exe = await locateAdvisor(parsed.data.provider);
-    if (!exe) return blocked('E-CONFIG', 'Falta el ejecutable oficial del proveedor.');
+      return unsent(blocked('E-CONFIG', 'Este entorno no admite consultas reales.'));
+    const exe = await locateAdvisor(parsed.data.provider).catch(() => null);
+    if (signal?.aborted) return unsent(abort());
+    if (!exe) return unsent(blocked('E-CONFIG', 'Falta el ejecutable oficial del proveedor.'));
     const result = await this.exec('ask', parsed.data, exe, signal);
     if (!('type' in result)) return result;
     if (result.type !== 'ask') return unavailable();
@@ -90,17 +95,20 @@ export class AdvisorHost {
     data: AdvisorTarget | AdvisorAsk,
     exe: string,
     signal?: AbortSignal,
-  ): Promise<AdvisorResult | AdvisorFailure> {
-    if (this.disposed || signal?.aborted) return Promise.resolve(abort());
+  ): Promise<AdvisorResult | LocalFailure> {
+    if (this.disposed || signal?.aborted) return Promise.resolve(unsent(abort()));
     const key = data.provider + ':' + data.projectId;
     if (this.busy.has(key) || this.busy.size >= 4)
-      return Promise.resolve(blocked('E-CONFIG', 'Ya hay una operación en curso. Espera a que termine.'));
+      return Promise.resolve(
+        unsent(blocked('E-CONFIG', 'Ya hay una operación en curso. Espera a que termine.')),
+      );
     const ctrl = new AbortController();
     const cancel = () => ctrl.abort();
     signal?.addEventListener('abort', cancel, { once: true });
     this.active.add(ctrl);
     this.busy.add(key);
     const { entry, environmentRoot, tempDir } = this.opts;
+    let dispatched = false;
     const op = new Promise<AdvisorResult | AdvisorFailure>((resolve) => {
       const frame = AdvisorFrameSchema.parse({ v: 1, type, data, exe, environmentRoot, tempDir });
       const env = advisorEnvironment(process.platform, process.env, tempDir);
@@ -140,6 +148,7 @@ export class AdvisorHost {
       child.on('exit', () => finish(unavailable()));
       child.on('error', () => finish(unavailable()));
       child.on('message', (msg: unknown) => {
+        if (!dispatched) return finish(unavailable());
         const parsed = AdvisorResultSchema.safeParse(msg);
         finish(parsed.success && parsed.data.type === type ? parsed.data : unavailable());
       });
@@ -147,6 +156,8 @@ export class AdvisorHost {
         if (done) return;
         if (reason) return finish(reason);
         try {
+          // Una excepción de postMessage no garantiza que el hijo no recibiese el mensaje.
+          dispatched = true;
           child.postMessage(frame);
         } catch {
           finish(unavailable());
@@ -154,6 +165,7 @@ export class AdvisorHost {
       });
     })
       .catch(() => unavailable())
+      .then((result) => (!dispatched && !('type' in result) ? unsent(result) : result))
       .finally(() => {
         signal?.removeEventListener('abort', cancel);
         this.active.delete(ctrl);

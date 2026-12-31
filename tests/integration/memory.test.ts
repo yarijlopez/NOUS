@@ -4,7 +4,9 @@ import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
-import { ProjectRegistry } from '../../src/modules/core/public';
+import { loadHistory, openJournal } from '../../src/app/main/services/consultation-journal';
+import { initialBudget, loadBudget } from '../../src/app/main/services/project-budget';
+import { ProjectRegistry, runConsultation } from '../../src/modules/core/public';
 import { guardConnection, loadMigrations, migrateWithGuard } from '../../src/modules/memory/public';
 import { readAppliedMigrations } from '../../src/modules/memory/infrastructure/postgres/migrations';
 import {
@@ -260,6 +262,146 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
       await rm(dir, { recursive: true, force: true });
     }
   });
+
+  async function consultationProject() {
+    const id = randomUUID();
+    const canonicalPath = 'C:\\nous-test\\' + id;
+    await createProjectRepository(db).insert({
+      id,
+      name: 'Prueba de diario',
+      canonicalPath,
+      pathKey: canonicalPath.toLowerCase(),
+      at: new Date(),
+    });
+    return id;
+  }
+  it('[RF-MEMORY-002] dos claves de proyecto se conservan juntas si la segunda fila no cabe en PostgreSQL', async () => {
+    const store = createSettingsRepository(db);
+    const project = await consultationProject();
+    const initial = [
+      { key: 'test.consultas', value: [1], schemaVersion: 1 },
+      { key: 'test.consumo', value: { turnos: 1 }, schemaVersion: 1 },
+    ];
+    await store.setProjectBatch(project, initial, 'sistema', new Date());
+    const keys = initial.map((x) => x.key);
+    const read = async () =>
+      (await store.getForProject(project, keys)).sort((a, b) => a.key.localeCompare(b.key));
+    const original = await read();
+    expect(original).toHaveLength(2);
+    await expect(
+      store.setProjectBatch(
+        project,
+        [
+          { key: 'test.consultas', value: [1, 2], schemaVersion: 2 },
+          { key: 'test.consumo', value: { turnos: 2 }, schemaVersion: 40000 },
+        ],
+        'sistema',
+        new Date(),
+      ),
+    ).rejects.toThrow();
+    expect(await read()).toEqual(original);
+    await expect(
+      store.setProjectBatch(project, [...initial, ...initial], 'sistema', new Date()),
+    ).rejects.toThrow(/duplicadas/);
+    expect(await read()).toEqual(original);
+    await store.setProjectBatch(
+      project,
+      initial.map((e) => ({ ...e, schemaVersion: 2 })),
+      'sistema',
+      new Date(),
+    );
+    expect((await read()).every((e) => e.schemaVersion === 2)).toBe(true);
+  });
+  it('[RF-CORTEX-009] [RF-MEMORY-002] [RF-STUDIO-009] reserva antes del envío, recupera el intento incierto y separa proyectos', async () => {
+    const a = await consultationProject(),
+      b = await consultationProject();
+    const clock = () => new Date('2026-12-31T12:00:00Z');
+    const store = createSettingsRepository(db);
+    const request = {
+      projectId: a,
+      mode: 'manual' as const,
+      providers: ['codex' as const],
+      question: 'Pregunta sintética privada',
+    };
+    const reload = async (id: string) => {
+      const fresh = createSettingsRepository(createDrizzle(t.runtime));
+      return { budget: await loadBudget(fresh, id, clock()), history: await loadHistory(fresh, id) };
+    };
+    let observed: Awaited<ReturnType<typeof reload>> | undefined;
+    const journal = await openJournal(
+      store,
+      initialBudget(a, clock()),
+      request,
+      async () => {
+        observed = await reload(a);
+        return { ok: false, code: 'E-TIMEOUT', message: 'Sin confirmación' };
+      },
+      clock,
+    );
+    const result = await runConsultation(request, { ask: journal.ask, redact: (s) => s });
+    expect(result.ok).toBe(false);
+    expect(observed?.history[0]?.turns[0]?.status).toBe('pendiente');
+    expect(observed?.budget.codex.pending).toBeGreaterThan(0);
+    expect(await journal.finish(result)).not.toBeNull();
+    const after = await reload(a);
+    expect(after.history[0]).toMatchObject({ message: 'E-TIMEOUT', turns: [{ status: 'incierto' }] });
+    expect(after.budget).toEqual(observed?.budget);
+    expect(JSON.stringify(after.history)).not.toContain(request.question);
+    expect(await reload(b)).toEqual({ history: [], budget: initialBudget(b, clock()) });
+  });
+  it.each([
+    ['manual', 1, 0],
+    ['automatico', 1, 0],
+    ['comparar', 2, 0],
+    ['fusion', 5, 3],
+    ['revision_cruzada', 3, 2],
+    ['consejo', 7, 5],
+  ] as const)(
+    '[RF-CORTEX-011] [RF-CORTEX-014] conserva medición y sobrecoste del plan simulado %s',
+    async (mode, calls, aux) => {
+      const projectId = await consultationProject();
+      const clock = () => new Date('2026-12-31T11:00:00Z');
+      const providers: ('codex' | 'claude-code')[] = calls === 1 ? ['codex'] : ['codex', 'claude-code'];
+      const request = {
+        projectId,
+        mode,
+        providers,
+        question: 'Contenido sintético',
+        allowSharing: true,
+        budgetTokens: 64000,
+        ...(mode === 'fusion' ? { synthesizer: 'codex' as const } : {}),
+      };
+      const journal = await openJournal(
+        createSettingsRepository(db),
+        initialBudget(projectId, clock()),
+        request,
+        async () => ({
+          ok: true,
+          text: 'Salida sintética privada',
+          usage: { measurement: 'medido', inputTokens: 23, outputTokens: 7 },
+        }),
+        clock,
+      );
+      const result = await runConsultation(request, { ask: journal.ask, redact: (s) => s });
+      expect(result.ok).toBe(true);
+      expect(await journal.finish(result)).not.toBeNull();
+      const fresh = createSettingsRepository(createDrizzle(t.runtime));
+      const ledger = await loadBudget(fresh, projectId, clock());
+      const rows = await loadHistory(fresh, projectId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.turns).toHaveLength(calls);
+      expect(rows[0]?.turns.every((turn) => turn.status === 'confirmado')).toBe(true);
+      expect(JSON.stringify(rows)).not.toContain('Salida sintética privada');
+      expect(ledger.codex.measured + ledger['claude-code'].measured).toBe(30 * calls);
+      expect(ledger.codex.overhead + ledger['claude-code'].overhead).toBe(30 * aux);
+      expect(ledger.codex.pending + ledger['claude-code'].pending).toBe(0);
+      expect(rows[0]?.usage).toMatchObject({
+        measurement: 'medido',
+        inputTokens: 23 * calls,
+        outputTokens: 7 * calls,
+      });
+    },
+  );
 
   it('[RF-STUDIO-012] las preferencias globales persisten', async () => {
     const settings = createSettingsRepository(db);

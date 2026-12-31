@@ -19,7 +19,7 @@ import {
 } from '../../../shared/contracts/ipc/project-budget';
 type Provider = ConsultationProvider;
 type Store = Pick<SettingsRepository, 'getForProject' | 'setForProject'>;
-const key = 'studio.presupuesto.v1';
+export const budgetKey = 'studio.presupuesto.v1';
 const empty = () => ({ measured: 0, estimated: 0, pending: 0, overhead: 0, turns: 0 });
 const count = (s: BudgetState, p: Provider) => s[p].measured + s[p].estimated + s[p].pending;
 const total = (s: BudgetState) => count(s, 'codex') + count(s, 'claude-code');
@@ -35,7 +35,7 @@ export function initialBudget(projectId: string, now = new Date()): BudgetState 
   };
 }
 export async function loadBudget(db: Store, id: string, now = new Date()): Promise<BudgetState> {
-  const [row] = await db.getForProject(id, [key]);
+  const [row] = await db.getForProject(id, [budgetKey]);
   if (!row) return initialBudget(id, now);
   const state = budgetSchema.parse(row.value);
   if (state.projectId !== id || state.date > day(now)) throw new Error('Presupuesto incoherente.');
@@ -44,7 +44,7 @@ export async function loadBudget(db: Store, id: string, now = new Date()): Promi
 }
 export async function saveBudget(db: Store, next: BudgetState, actor: 'usuaria_ipc' | 'sistema' = 'sistema') {
   const state = budgetSchema.parse(next);
-  await db.setForProject(state.projectId, key, state, 1, actor, new Date());
+  await db.setForProject(state.projectId, budgetKey, state, 1, actor, new Date());
 }
 export function planEstimate(s: BudgetState, request: ConsultationRequest): PlanEstimate {
   const plan = planConsultation(request);
