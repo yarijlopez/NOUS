@@ -599,6 +599,8 @@ export default function TerminalView({ dock, project, review }: Props) {
                     key={t.key}
                     projectId={project.id}
                     shell={t.shell.id}
+                    shellLabel={t.shell.label}
+                    newTab={hasSpace ? () => add(t.shell) : undefined}
                     initial={t.initial}
                     full={full}
                     visible={

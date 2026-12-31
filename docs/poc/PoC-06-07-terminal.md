@@ -26,6 +26,12 @@ Las seis ejecuciones terminaron sin PID conocido superviviente y sin archivos nu
 
 **Aislamiento.** El puerto personal solo admite escritura, redimensionado, acuse y cierre. El host recibe el directorio validado de main y comprueba otra vez que siga siendo la misma carpeta canónica. El catálogo fija las ubicaciones y los argumentos. Las sesiones se abren sin cargar perfiles de inicio y CMD usa `/d`. El entorno se crea mediante `EnvBuilder`. El transporte en memoria elimina las cadenas de control OSC, DCS, SOS, PM y APC incluso entre fragmentos. No hay captura persistente de salida ni entrega a agentes. El historial propio del intérprete depende de su configuración.
 
+## Recuperación en Studio
+
+La prueba de Electron `tests/e2e/terminal-recovery.spec.ts` inicia CMD en un proyecto temporal de `nous_test`, comprueba que su proceso hijo de PowerShell está vivo y detiene únicamente el auxiliar de esa sesión mediante su referencia de Electron. Comprueba la desaparición del proceso observado, el aviso de desconexión en la terminal, la apertura voluntaria de otra pestaña sin repetición de comandos y el código de una salida normal. Una tercera sesión bloquea el cambio de proyecto hasta recargar la ventana. Las pruebas de IPC y preload simulan un arranque agotado, una revocación antes del primer mensaje, una entrega tardía y la separación entre puertos.
+
+El alcance es el de las sesiones personales observadas en Windows. Sigue pendiente probar agentes reales, cierre abrupto de todo Studio y recuperación de procesos ajenos al Job Object.
+
 ## Resultados de PoC-06
 
 Se ensayó el candidato A de ARCHITECTURE §19.5. Cada pestaña tiene su propio `utilityProcess`. Antes de crear ConPTY, Windows PowerShell del sistema ejecuta un script fijo sin perfiles que enlaza las API de Windows con `Add-Type`. El script no recibe contenido del proyecto ni del renderer. Crea un [Job Object de Windows](https://learn.microsoft.com/en-us/windows/win32/procthread/job-objects) anónimo con [terminación al cerrar el último identificador](https://learn.microsoft.com/en-us/windows/win32/api/winnt/ns-winnt-jobobject_basic_limit_information). Asigna el host al grupo y deja en él un único identificador no heredable. El auxiliar termina antes de lanzar el intérprete. Si Windows impide la asignación, la apertura falla de forma segura.

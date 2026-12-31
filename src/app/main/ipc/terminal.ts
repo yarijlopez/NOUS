@@ -14,7 +14,7 @@ import { projectSkills } from '../services/project-skills';
 const session = z.strictObject({ id: z.uuid() });
 export const terminalRequest = ProjectIdInput.extend({ shell: shellIdSchema, ...terminalSize });
 export function registerTerminal(gateway: IpcGateway, rt: Runtime, gate: ProjectGate) {
-  const owners = new Map<string, { project: string; windowId: number; frame: string; release: () => void }>();
+  const owners = new Map<string, { windowId: number; frame: string; release: () => void }>();
   const pty = new PtyHost((id) => {
     owners.get(id)?.release();
     owners.delete(id);
@@ -47,53 +47,63 @@ export function registerTerminal(gateway: IpcGateway, rt: Runtime, gate: Project
     input: terminalRequest,
     output: session,
     maxPerSecond: 4,
-    handle: ({ projectId, shell, cols, rows }, { origin, correlationId }) =>
-      gate.run(async () => {
-        const project = await active(projectId);
-        const wc = webContents.fromId(origin.webContentsId);
-        if (!project || !wc || wc.mainFrame.frameToken !== origin.frameToken)
-          return fail(
-            'E-POLICY',
-            'La terminal requiere el proyecto activo y su ventana original.',
-            correlationId,
+    async handle({ projectId, shell, cols, rows }, { origin, correlationId }) {
+      const wc = webContents.fromId(origin.webContentsId);
+      const denied = () =>
+        fail('E-POLICY', 'La terminal requiere el proyecto activo y su ventana original.', correlationId);
+      if (!wc || wc.isDestroyed() || wc.mainFrame.frameToken !== origin.frameToken) return denied();
+      const controller = new AbortController();
+      const close = () => controller.abort();
+      // Una recarga o caída puede ocurrir incluso durante la espera del turno del proyecto.
+      wc.once('destroyed', close);
+      wc.once('did-start-loading', close);
+      wc.once('render-process-gone', close);
+      const release = () => {
+        wc.off('destroyed', close);
+        wc.off('did-start-loading', close);
+        wc.off('render-process-gone', close);
+      };
+      const stale = () =>
+        controller.signal.aborted || wc.isDestroyed() || wc.mainFrame.frameToken !== origin.frameToken;
+      let transferred = false;
+      try {
+        return await gate.run(async () => {
+          const project = await active(projectId);
+          if (!project || stale()) return denied();
+          const { id, port } = await pty.open(
+            { shell, cwd: project.path, cols, rows },
+            projectId,
+            controller.signal,
           );
-        try {
-          const { id, port } = await pty.open({ shell, cwd: project.path, cols, rows });
-          const close = () => {
-            void pty.close(id);
-          };
-          if (wc.isDestroyed() || wc.mainFrame.frameToken !== origin.frameToken) {
+          if (stale() || !pty.canTransfer(id)) {
             port.close();
             await pty.close(id);
-            return fail('E-CONFLICT', 'La ventana se cerró durante el arranque.', correlationId);
+            return fail('E-CONFLICT', 'La ventana o la sesión se cerró durante el arranque.', correlationId);
           }
-          wc.once('destroyed', close);
-          wc.once('did-start-loading', close);
-          owners.set(id, {
-            project: projectId,
-            windowId: wc.id,
-            frame: origin.frameToken,
-            release: () => {
-              wc.off('destroyed', close);
-              wc.off('did-start-loading', close);
-            },
-          });
+          owners.set(id, { windowId: wc.id, frame: origin.frameToken, release });
           try {
             wc.postMessage(PTY_PORT_CHANNEL, id, [port]);
+            transferred = true;
           } catch {
             port.close();
             await pty.close(id);
             throw new Error('port');
           }
           return ok({ id });
-        } catch {
-          return fail(
-            'E-PTY',
-            'No se pudo abrir la consola protegida. Comprueba la carpeta, el intérprete y el límite de ocho sesiones.',
-            correlationId,
-          );
+        });
+      } catch {
+        return fail(
+          'E-PTY',
+          'No se pudo abrir la consola protegida. Comprueba la carpeta, el intérprete y el límite de ocho sesiones.',
+          correlationId,
+        );
+      } finally {
+        if (!transferred) {
+          close();
+          release();
         }
-      }),
+      }
+    },
   });
   gateway.register({
     channel: IpcChannel.terminalClose,
@@ -105,12 +115,12 @@ export function registerTerminal(gateway: IpcGateway, rt: Runtime, gate: Project
       const owner = owners.get(id);
       if (owner && (owner.windowId !== origin.webContentsId || owner.frame !== origin.frameToken))
         return fail('E-POLICY', 'La sesión pertenece a otra ventana.', correlationId);
-      await pty.close(id);
+      if (owner) await pty.close(id);
       return ok(true);
     },
   });
   return {
-    busy: (project: string) => [...owners.values()].some((o) => o.project === project),
+    busy: (project: string) => pty.busy(project),
     dispose: () => pty.dispose(),
   };
 }

@@ -27,6 +27,8 @@ type Props = {
   controller: (value: Controls | null) => void;
   select: (selected: boolean) => void;
   ended: () => void;
+  newTab: (() => void) | undefined;
+  shellLabel: string;
 };
 function theme(dark: boolean) {
   return {
@@ -50,6 +52,8 @@ export function Console({
   controller,
   select,
   ended,
+  newTab,
+  shellLabel,
   full,
   active,
   caption,
@@ -138,7 +142,10 @@ export function Console({
       interrupt: () => input('\x03'),
     });
     function finish(label: string) {
+      if (ended) return;
       ended = true;
+      term.options.disableStdin = true;
+      term.write('\x1b[?25l');
       setFinished(true);
       setStatus(label);
       callbacks.current.ended();
@@ -165,12 +172,13 @@ export function Console({
         session = r.value.id;
         setStatus('');
         unsubscribe = api.subscribe(session, (packet) => {
-          if (closed) return;
+          if (closed || ended) return;
           if (packet.type === 'data')
             term.write(packet.data, () => {
               if (!closed && !ended) api.write(session, { type: 'ack', seq: packet.seq });
             });
           else if (packet.type === 'exit') finish('Sesión finalizada · código ' + packet.code);
+          else if (packet.type === 'disconnected') finish('Se perdió la conexión con la consola.');
           else setStatus(packet.message);
         });
         api.write(session, {
@@ -220,9 +228,17 @@ export function Console({
         <Rotulo />
       </div>
       {status && (
-        <p role="status" className={finished ? 'warn' : 'dim'}>
-          {status}
-        </p>
+        <div className="session-result">
+          <p role="status" className={finished ? 'warn' : 'dim'}>
+            {status}
+          </p>
+          {finished && newTab && (
+            <button type="button" onClick={newTab}>
+              Abrir {shellLabel} en otra pestaña
+            </button>
+          )}
+          {finished && !newTab && <span className="dim">Cierra una pestaña para abrir otra sesión.</span>}
+        </div>
       )}
       <div className="xterm-host" ref={node} />
     </div>

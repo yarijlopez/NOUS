@@ -28,6 +28,7 @@ export interface OpenedPty {
 }
 
 interface HostSession {
+  projectId: string;
   child: UtilityProcess;
   finished: Promise<void>;
   closing: boolean;
@@ -46,37 +47,62 @@ export class PtyHost {
     return listShells(process.env);
   }
 
-  async open(request: PtyOpen): Promise<OpenedPty> {
+  // Un intento fallido todavía puede tener un proceso vivo. Solo exit libera el proyecto.
+  busy(projectId: string) {
+    return [...this.#sessions.values()].some((s) => s.projectId === projectId);
+  }
+
+  canTransfer(id: string) {
+    return this.#sessions.get(id)?.closing === false;
+  }
+
+  async open(request: PtyOpen, projectId: string, signal: AbortSignal): Promise<OpenedPty> {
     const parsed = ptyOpenSchema.safeParse(request);
     if (!parsed.success || !(await validateTerminalDirectory(parsed.data.cwd, process.env))) {
       throw new Error(FAILURE.cwd);
     }
+    signal.throwIfAborted();
     if (this.#disposed) throw new Error('NOUS se está cerrando.');
     if (this.#sessions.size >= MAX_SESSIONS)
       throw new Error('Cierra una de las ocho sesiones antes de abrir otra.');
 
     const id = randomUUID();
-    const child = utilityProcess.fork(join(__dirname, 'pty-host.js'), [], {
-      serviceName: 'nous-pty-host',
-      stdio: 'ignore',
-      env: terminalEnvironment(process.env),
-    });
     const { port1, port2 } = new MessageChannelMain();
+    let child: UtilityProcess;
+    try {
+      child = utilityProcess.fork(join(__dirname, 'pty-host.js'), [], {
+        serviceName: 'nous-pty-host',
+        stdio: 'ignore',
+        env: terminalEnvironment(process.env),
+      });
+    } catch (error) {
+      port1.close();
+      port2.close();
+      throw error;
+    }
     const ready = Promise.withResolvers<OpenedPty>();
     const finished = Promise.withResolvers<undefined>();
-    const session: HostSession = { child, finished: finished.promise, closing: false };
+    const session: HostSession = { projectId, child, finished: finished.promise, closing: false };
     this.#sessions.set(id, session);
     let opened = false;
+    let failed = false;
+    const abort = () => {
+      void this.close(id);
+    };
+    signal.addEventListener('abort', abort, { once: true });
     const timeout = setTimeout(() => fail('La terminal tardó demasiado en responder.'), START_TIMEOUT_MS);
     const fail = (message: string) => {
+      if (failed) return;
+      failed = true;
       clearTimeout(timeout);
       if (!opened) {
         port1.close();
         ready.reject(new Error(message));
       }
-      if (this.#sessions.has(id)) child.kill();
+      if (this.#sessions.has(id)) void this.close(id);
     };
     child.once('exit', () => {
+      signal.removeEventListener('abort', abort);
       clearTimeout(timeout);
       this.#sessions.delete(id);
       finished.resolve(undefined);

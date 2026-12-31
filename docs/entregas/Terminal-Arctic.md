@@ -15,6 +15,12 @@ Con el entorno de desarrollo aprovisionado, ejecutar `npm run dev`. En Proyectos
 - Historial distingue ejecuciones, consultas y memoria manual. Conserva los estados y el consumo de las 50 consultas más recientes por proyecto. Las respuestas, preguntas y selecciones quedan fuera de ese registro. Una nota admite revisión, aprobación motivada, rechazo, archivo y vigencia en UTC. Los límites provisionales son 50 notas por proyecto y 12 versiones por nota. Las notas quedan fuera de los mensajes de IA y del aprendizaje automático.
 - Skills enumera los nombres de directorios con `SKILL.md` en `.agents/skills` del proyecto. El inventario carece de permisos de activación e instalación.
 
+## Cierre e interrupción de sesiones
+
+Si el proceso auxiliar deja de responder y se cierra su canal, la consola se marca como finalizada. La salida sigue disponible en la pestaña mientras permanezca abierta. El botón para abrir el mismo intérprete en otra pestaña prepara una entrada vacía. Las órdenes anteriores no se vuelven a ejecutar y la selección del asistente se queda en la pestaña original. Un cierre normal muestra el código de salida del intérprete.
+
+El bloqueo de proyecto se mantiene hasta recibir la salida del proceso auxiliar, incluso si falló al abrir. Una recarga, la destrucción de la ventana o la caída del proceso de interfaz cancelan la apertura pendiente o cierran la sesión vinculada. Al recargar se conserva el proyecto seleccionado. El búfer de la consola se pierde.
+
 ## Límites por entrega
 
 | Bloque | Evidencia y alcance |

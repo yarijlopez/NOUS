@@ -30,6 +30,7 @@ export type TerminalInput = z.infer<typeof terminalInputSchema>;
 export const terminalOutputSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('data'), data: packet, seq }),
   z.strictObject({ type: z.literal('exit'), code: z.int() }),
+  z.strictObject({ type: z.literal('disconnected') }),
   z.strictObject({ type: z.literal('error'), message: z.string().min(1).max(180) }),
 ]);
 export type TerminalOutput = z.infer<typeof terminalOutputSchema>;

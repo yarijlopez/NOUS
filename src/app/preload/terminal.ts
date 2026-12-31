@@ -9,29 +9,35 @@ import {
 } from '../../shared/contracts/ipc/terminal';
 
 interface Port {
+  addEventListener(event: 'close' | 'messageerror', listener: () => void, options: { once: true }): void;
   start(): void;
   close(): void;
   postMessage(value: TerminalInput): void;
   onmessage: ((event: { data: TerminalOutput }) => void) | null;
 }
 const ports = new Map<string, Port>();
+// La desconexión puede preceder a la promesa de apertura. Conservar solo identificadores, sin salida.
+const interrupted = new Set<string>();
 const subscribers = new Map<string, (packet: TerminalOutput) => void>();
 function attach(id: string) {
   const port = ports.get(id);
   if (!port || !subscribers.has(id)) return;
   port.onmessage = (e) => {
-    subscribers.get(id)?.(e.data);
-    if (e.data.type === 'exit') drop(id);
+    if (ports.get(id) !== port) return;
+    const handler = subscribers.get(id);
+    if (e.data.type === 'exit' || e.data.type === 'disconnected') drop(id);
+    handler?.(e.data);
   };
   port.start();
 }
 function drop(id: string) {
   const port = ports.get(id);
+  ports.delete(id);
   if (port) {
     port.onmessage = null;
     port.close();
   }
-  ports.delete(id);
+  interrupted.delete(id);
   subscribers.delete(id);
 }
 ipcRenderer.on(PTY_PORT_CHANNEL, (event, id: unknown) => {
@@ -42,6 +48,19 @@ ipcRenderer.on(PTY_PORT_CHANNEL, (event, id: unknown) => {
     return;
   }
   ports.set(id, port);
+  // El fallo del auxiliar puede cerrar el canal sin el mensaje final del intérprete.
+  const lost = () => {
+    if (ports.get(id) !== port) return;
+    const handler = subscribers.get(id);
+    drop(id);
+    if (handler) handler({ type: 'disconnected' });
+    else {
+      interrupted.add(id);
+      if (interrupted.size > 8) interrupted.delete(interrupted.values().next().value ?? '');
+    }
+  };
+  port.addEventListener('close', lost, { once: true });
+  port.addEventListener('messageerror', lost, { once: true });
   attach(id);
 });
 export const terminal: TerminalApi = {
@@ -52,6 +71,10 @@ export const terminal: TerminalApi = {
     return ipcRenderer.invoke(IpcChannel.terminalClose, { id });
   },
   subscribe(id, callback) {
+    if (interrupted.delete(id)) {
+      callback({ type: 'disconnected' });
+      return () => undefined;
+    }
     subscribers.set(id, callback);
     attach(id);
     return () => {
