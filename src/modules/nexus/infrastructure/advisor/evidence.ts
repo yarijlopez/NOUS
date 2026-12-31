@@ -20,7 +20,7 @@ export const report = z.strictObject({
   binary_sha256: digest,
   finished_at: z.iso.datetime(),
   scope: z.literal('texto_sin_herramientas'),
-  cases: z.array(proof).max(18),
+  cases: z.array(proof).max(cases('claude-code').length),
 });
 export function cases(provider: AdvisorProvider) {
   return [
@@ -28,7 +28,7 @@ export function cases(provider: AdvisorProvider) {
     'PoC-04',
     'PoC-05',
     'PoC-06',
-    ...(provider === 'claude-code' ? ['DP-02'] : []),
+    ...(provider === 'claude-code' ? ['DP-02', 'PoC-11'] : []),
   ];
 }
 export function validRecord(

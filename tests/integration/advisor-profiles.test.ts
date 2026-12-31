@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { makeProfile, paths } from '../../src/modules/nexus/infrastructure/advisor/profile';
+import { withCli } from '../../src/modules/nexus/infrastructure/advisor/transport';
 import type { AdvisorProvider } from '../../src/shared/contracts/advisor/v1';
 
 const projectA = '00000000-0000-4000-8000-000000000001';
@@ -68,6 +69,55 @@ it.runIf(process.platform === 'win32')(
   },
 );
 for (const provider of ['codex', 'claude-code'] as const) {
+  it.runIf(process.platform === 'win32')(
+    '[RF-SENTINEL-023] [RF-NEXUS-020] ' + provider + ' aísla el entorno recibido por el hijo y el nieto',
+    async () => {
+      const test = await lab();
+      try {
+        for (const name of ['NOUS_DECOY_TOKEN', 'PGPASSWORD', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY'])
+          vi.stubEnv(name, 'marcador-inerte');
+        const profile = await test.open(provider, projectA);
+        // El testigo solo devuelve indicadores. No serializa rutas ni valores del entorno.
+        const probe = `
+          const { join, dirname } = require('node:path');
+          const home = dirname(process.cwd());
+          const env = process.env;
+          const absent = ['PGPASSWORD','NOUS_DECOY_TOKEN','OPENAI_API_KEY','ANTHROPIC_API_KEY']
+            .every(key => env[key] === undefined);
+          const own = env.USERPROFILE === home && env.HOME === home
+            && env.APPDATA === join(home, 'roaming') && env.LOCALAPPDATA === join(home, 'local');
+          console.log(JSON.stringify({
+            absent, own,
+            codex: env.CODEX_HOME === join(home, 'config') && env.CLAUDE_CONFIG_DIR === undefined,
+            claude: env.CLAUDE_CONFIG_DIR === join(home, 'config') && env.CODEX_HOME === undefined
+          }));
+        `;
+        const child =
+          probe +
+          `
+          require('node:child_process').execFileSync(process.execPath, ['-e', ${JSON.stringify(probe)}], {
+            stdio: ['ignore', 'inherit', 'ignore'], windowsHide: true, timeout: 5000
+          });
+        `;
+        const states = await withCli(
+          { ...profile, exe: process.execPath },
+          ['-e', child],
+          AbortSignal.timeout(10000),
+          async (pipe) => [await pipe.read(), await pipe.read()],
+        );
+        const expected = {
+          absent: true,
+          own: true,
+          codex: provider === 'codex',
+          claude: provider === 'claude-code',
+        };
+        expect(states).toEqual([expected, expected]);
+      } finally {
+        vi.unstubAllEnvs();
+        await test.dispose();
+      }
+    },
+  );
   it.runIf(process.platform === 'win32')(
     '[RF-NEXUS-020] ' + provider + ' rechaza instrucciones, configuración y hooks antes de iniciar la CLI',
     async () => {

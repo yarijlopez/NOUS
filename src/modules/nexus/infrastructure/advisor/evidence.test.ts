@@ -63,6 +63,22 @@ it.each(['codex', 'claude-code'] as const)(
       expect(await check()).toBe('binary');
       await writeFile(profile.exe, 'ejecutable ficticio');
       expect(await check()).toBe('verified');
+      if (provider === 'claude-code') {
+        // Aunque se apruebe la huella, un acta incompleta no debe habilitar el canal.
+        for (const required of ['PoC-11', 'DP-02']) {
+          const partial = JSON.stringify({
+            ...record,
+            cases: record.cases.filter((item) => item.id !== required),
+          });
+          await writeFile(file, partial);
+          await writeFile(pin, sha(partial));
+          expect(await check()).toBe('invalid');
+        }
+        await writeFile(file, data);
+        await writeFile(pin, sha(data));
+      } else {
+        expect(record.cases).toHaveLength(17);
+      }
       await writeFile(profile.exe, 'cambió el archivo');
       expect(await check()).toBe('binary');
       await writeFile(join(files, 'ISO-12.json'), '{}');

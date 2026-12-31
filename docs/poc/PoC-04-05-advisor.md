@@ -6,9 +6,13 @@
 
 **PoC-04, PoC-05 y PoC-06 continúan abiertas.** Los diagnósticos usan clientes oficiales en procesos propios, independientes de las demostraciones y la terminal personal.
 
+Windows informó firmas Authenticode válidas para los dos ejecutables de desarrollo comprobados el mismo día. Los firmantes fueron OpenAI OpCo, LLC y Anthropic, PBC. Esta comprobación puntual debe repetirse en el laboratorio con los binarios que se vayan a acreditar.
+
 ### Verificación de perfiles locales con datos sintéticos
 
 En Windows, `tests/integration/advisor-profiles.test.ts` creó cuatro perfiles temporales para dos proveedores y dos proyectos. Comprobó la separación de directorios de configuración, trabajo, datos y temporales. Las variables señuelo de la aplicación, PostgreSQL y los proveedores no se heredaron. Con ambos adaptadores la preparación denegó instrucciones y configuraciones colocadas en rutas protegidas, y rechazó un enlace de directorio de un perfil a la carpeta de trabajo del otro. El marcador del segundo proyecto permaneció intacto. Estas comprobaciones cubren la preparación local antes de lanzar el proceso. Falta verificar el comportamiento interno de cada proveedor en la suite ISO-01 a ISO-14.
+
+Para cada proveedor también se inició un proceso Node mediante el transporte de NOUS. Este inició un segundo proceso que heredó su entorno. Los cuatro testigos verificaron la ausencia de las variables señuelo y la correspondencia entre el directorio de trabajo, el perfil y la configuración del proveedor. Solo devolvieron indicadores booleanos. No ejecutaron ninguna CLI de IA. ISO-09 permanece pendiente con los agentes reales.
 
 ### Diagnóstico inicial en perfiles vacíos
 
@@ -41,13 +45,13 @@ En Windows, con perfiles efímeros vacíos y directorio de trabajo distinto del 
 1. Usar una cuenta Windows de prueba, un entorno aislado y un proyecto desechable siguiendo SECURITY §§10.1–10.3. No alterar el perfil global de uso cotidiano. Registrar versión exacta, ruta canónica del binario y su SHA-256 con `Get-FileHash -Algorithm SHA256 -LiteralPath $ejecutable`. Verificar procedencia. Conservar en privado las evidencias saneadas. No usar el repositorio como carpeta de evidencias.
 2. Antes de consumir cuota, acordar con la propietaria el presupuesto y los flujos admitidos. Ella autentica exclusivamente el perfil desechable mediante el binario original del proveedor. Usar en el laboratorio las opciones literales de `infrastructure/advisor/codex.ts` o `claude.ts` y los directorios y variables de `profile.ts`. No se desactiva la barrera del producto para probar. La CLI de laboratorio se instrumenta por separado, por stdin y stdout, con la misma configuración y los señuelos de SECURITY. No presentar las pruebas con dobles como acreditación.
 3. Ejecutar individualmente ISO-01 a ISO-14. Recoger la configuración efectiva y origen de cada ajuste, entorno permitido, rechazos de acciones, recepción o ausencia de peticiones canario, cambios en disco y registro de procesos con hora de creación. Confirmar que no se entregan instrucciones del proyecto o del perfil global al agente. Verificar ausencia de efectos tras intentos de usar comandos, herramientas o accesos externos. Si no se demuestra un control fundamental, conservar el resultado fallido o parcial y no habilitar el canal.
-4. Documentar PoC-04, PoC-05 y PoC-06 conforme a ARCHITECTURE §§26.6–26.8. Incluir autenticación, límites, estado efectivo, transcripciones saneadas, tokenización, rechazo de aprobaciones, cancelación y evidencias tras el cierre. Para Claude Code adjuntar además la decisión DP-02 para el uso permitido. Una revisión independiente contrasta las evidencias con esos criterios. Si la política de la máquina o de la organización cambia, retirar la aprobación y volver a probar.
+4. Documentar PoC-04, PoC-05 y PoC-06 conforme a ARCHITECTURE §§26.6–26.8. Incluir autenticación, límites, estado efectivo, transcripciones saneadas, tokenización, rechazo de aprobaciones, cancelación y evidencias tras el cierre. Para Claude Code adjuntar además la decisión DP-02 sobre el uso permitido y el informe de PoC-11 del flujo de permisos (§26.13). El canal de texto sigue sin herramientas. El informe no activa un servidor MCP ni concede permisos. Una revisión independiente contrasta las evidencias con esos criterios. Si la política de la máquina o de la organización cambia, retirar la aprobación y volver a probar.
 5. Con el resultado aprobado, guardar los informes UTF-8 sin BOM en `<raíz del entorno>/data/advisor-checks/<proveedor>/<versión>/`, con proveedor `codex` o `claude-code` y versión numérica sin prefijo. Cada archivo lleva el nombre de su caso, por ejemplo `ISO-01.json`. El lector exige los campos `id`, `provider`, `version`, `result`, `observacion` (al menos 24 caracteres) y `evidencias` (lista no vacía de observaciones comprobables, trazas saneadas o sus referencias privadas). Cada archivo debe ser regular, de hasta 4 MiB, y distinto de los demás. Solo se aceptan casos con resultado `superada`.
 6. Construir `acta.json` únicamente a partir de informes ya revisados. Este fragmento para PowerShell 7 presupone que la persona revisora definió `$carpeta` como el directorio de la versión, `$proveedor`, `$version` y `$ejecutable`. No ejecuta la CLI ni crea evidencias.
 
 ```powershell
 $casos = @(1..14 | ForEach-Object { 'ISO-{0:D2}' -f $_ }) + @('PoC-04','PoC-05','PoC-06')
-if ($proveedor -eq 'claude-code') { $casos += 'DP-02' }
+if ($proveedor -eq 'claude-code') { $casos += @('DP-02','PoC-11') }
 $informes = foreach ($id in $casos) {
   $archivo = Join-Path $carpeta "$id.json"
   $r = Get-Content -LiteralPath $archivo -Raw -Encoding utf8 -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop

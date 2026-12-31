@@ -101,7 +101,7 @@ export async function runAdvisor(
     const pending =
       evidenceInfo[evidence] +
       (!codex && evidence === 'missing'
-        ? ' También hace falta confirmar la modalidad de uso de Claude Code.'
+        ? ' También falta confirmar la modalidad de uso de Claude Code y validar cómo se solicitan los permisos.'
         : '');
     status.isolation = allowed ? 'verificado' : 'pendiente';
     cancelled(signal);
