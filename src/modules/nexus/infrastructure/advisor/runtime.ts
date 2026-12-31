@@ -9,7 +9,7 @@ import { AdvisorResultSchema } from '../../../../shared/contracts/advisor/v1';
 import { SecretDetector } from '../../../sentinel/public';
 import { makeProfile, type Profile } from './profile';
 import { capture, withCli, cancelled, Failure, requirePolicy } from './transport';
-import { codexArgs, CodexProtocol, isolateSkills } from './codex';
+import { codexArgs, CodexProtocol, InactiveWorkspace, isolateSkills } from './codex';
 import { askClaude, checkClaude, claudeArgs, claudeAuth, claudeAuthenticated, claudeQuota } from './claude';
 import { usageBlock } from './included-usage';
 import { revision, verifyEvidence, type EvidenceState } from './evidence';
@@ -170,7 +170,12 @@ export async function runAdvisor(
     return {
       v: 1,
       type: request.type,
-      data: { ...status, available: false, detail: problem.message, authentication: 'desconocida' },
+      data: {
+        ...status,
+        available: false,
+        detail: problem.message,
+        authentication: problem instanceof InactiveWorkspace ? 'requerida' : 'desconocida',
+      },
     };
   }
 }

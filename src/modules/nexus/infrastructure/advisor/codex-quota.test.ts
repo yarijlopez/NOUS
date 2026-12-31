@@ -234,6 +234,13 @@ describe('Consulta de cuota en el canal autenticado', () => {
     ]);
     expect(await f.read()).not.toHaveProperty('includedPlan');
   });
+  it.each([
+    'HTTP 402 Payment Required',
+    'HTTP 429 deactivated_workspace',
+    'HTTP 402 Payment Required workspace is not deactivated',
+  ])('[RF-NEXUS-010] un rechazo ambiguo no solicita renovar el acceso %#', async (message) => {
+    expect(await fixture([{ id: 4, error: { code: -32603, message } }]).read()).toBeUndefined();
+  });
   it('[RF-NEXUS-010] una lectura RPC no admitida deja la cuota desconocida', async () => {
     expect(
       await fixture([{ id: 4, error: { code: -32601, message: 'dato-privado' } }]).read(),

@@ -275,6 +275,53 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     expect(sensitivePrompt(clean, detector)).toBe(false);
     expect(sensitivePrompt(clean + '-adicional', detector)).toBe(true);
   });
+  it('[RF-NEXUS-010] permite renovar un espacio desactivado sin abrir un turno ni revelar el error', async () => {
+    const pipes: Transcript[] = [];
+    const services: AdvisorServices = {
+      login: vi.fn(),
+      profile: async () => profile,
+      capture: async () => 'codex-cli 0.174.0',
+      evidence: async () => 'verified',
+      withCli: async (_, _args, _signal, work) => {
+        const pipe = new Transcript([
+          { id: 1, result: { codexHome: profile.config } },
+          { id: 2, result: protocolConfig() },
+          { id: 3, result: { account: { type: 'chatgpt' } } },
+          { id: 4, result: { data: [{ cwd: profile.cwd, errors: [], skills: [] }] } },
+          {
+            id: 5,
+            error: { code: -32603, message: 'HTTP 402 Payment Required deactivated_workspace privado' },
+          },
+        ]);
+        pipes.push(pipe);
+        return work(
+          pipe,
+          decodeFrames(
+            (async function* () {
+              yield Buffer.from('');
+            })(),
+          ),
+        );
+      },
+    };
+    const signal = new AbortController().signal;
+    const status = await runAdvisor(
+      { ...req, type: 'status', data: { projectId, provider: 'codex' } },
+      signal,
+      services,
+    );
+    expect(AdvisorResultSchema.parse(status).data).toMatchObject({
+      authentication: 'requerida',
+      available: false,
+      detail: expect.stringContaining('desactivado'),
+    });
+    const ask = await runAdvisor(req, signal, services);
+    expect(ask.data).toMatchObject({ ok: false, code: 'E-AUTH' });
+    expect(JSON.stringify([status, ask])).not.toContain('privado');
+    expect(services.login).not.toHaveBeenCalled();
+    for (const pipe of pipes)
+      expect(JSON.stringify(pipe.sent)).not.toMatch(/thread\/start|turn\/start|Pregunta filtrada/);
+  });
   it('[RF-NEXUS-020] no transmite el texto si queda una Skill activa tras aplicar exclusiones', async () => {
     const pipes = [0, 1].map(
       () =>

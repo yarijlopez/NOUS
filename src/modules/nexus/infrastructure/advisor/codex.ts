@@ -68,7 +68,7 @@ const frame = z.object({
   method: z.string().min(1).max(180).optional(),
   jsonrpc: z.literal('2.0').optional(),
   params: z.unknown().optional(),
-  error: z.object({ code: z.int() }).optional(),
+  error: z.object({ code: z.int(), message: z.string().max(8192).optional().catch(undefined) }).optional(),
   result: z.unknown().optional(),
 });
 const none = z.strictObject({});
@@ -237,6 +237,15 @@ const deltas = new Set([
 
 const quotaMethod = 'account/rateLimits/read';
 
+export class InactiveWorkspace extends Failure {
+  constructor() {
+    super(
+      'E-AUTH',
+      'Codex indica que el espacio está desactivado. Inicia sesión con un espacio activo y cuota incluida. El envío sigue bloqueado.',
+    );
+  }
+}
+
 export class CodexProtocol {
   private sequence = 0;
   private quota: AdvisorQuota | undefined;
@@ -284,8 +293,18 @@ export class CodexProtocol {
         continue;
       }
       if (m.id !== id) throw new Failure('E-PROVIDER');
-      // Únicamente el rechazo RPC correlacionado de la lectura opcional indica cuota desconocida.
-      if (method === quotaMethod && m.error && m.result === undefined) return undefined;
+      if (method === quotaMethod && m.error && m.result === undefined) {
+        // account/read puede seguir reconociendo la sesión de un espacio desactivado.
+        if (m.error.code === -32603 && m.error.message) {
+          const message = m.error.message.replaceAll('_', ' ');
+          if (
+            /\b402\s+Payment Required\b/i.test(message) &&
+            /\b(?:deactivated workspace|workspace (?:has been |is )?deactivated)\b/i.test(message)
+          )
+            throw new InactiveWorkspace();
+        }
+        return undefined;
+      }
       if (m.error || m.result === undefined) throw new Failure('E-PROVIDER');
       return m.result;
     }
