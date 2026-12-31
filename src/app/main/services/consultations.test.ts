@@ -49,6 +49,15 @@ describe('Consulta desde terminal', () => {
       }
     }
   });
+  it('[RF-TERMINAL-015] comprime la selección filtrada y mantiene estable el envío revisado', () => {
+    const selection = Array<string>(1000).fill('en espera').join('\n');
+    const p = previewConsultation({ ...draft, selection }, redact);
+    expect(p.selection).toBe('en espera [líneas omitidas: 999]');
+    expect(p.omittedLines).toBe(999);
+    expect(p.redacted).toBe(false);
+    expect(matchesPreview(p, redact)).toBe(true);
+    expect(p.estimatedInput).toBeLessThan(100);
+  });
   it('[RF-TERMINAL-014] filtra cabeceras cortas, completas y con variaciones de mayúsculas', () => {
     for (const scheme of ['Basic', 'Bearer', 'TOKEN']) {
       const clean = redact('Authorization: ' + scheme + ' xyz');

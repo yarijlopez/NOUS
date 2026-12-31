@@ -21,6 +21,9 @@ type Props = {
   initial: string;
   visible: boolean;
   full: boolean;
+  active: boolean;
+  caption: string;
+  activate: () => void;
   controller: (value: Controls | null) => void;
   select: (selected: boolean) => void;
   ended: () => void;
@@ -39,7 +42,19 @@ function theme(dark: boolean) {
     magenta: dark ? '#beaaff' : '#6438a8',
   };
 }
-export function Console({ projectId, shell, initial, visible, controller, select, ended, full }: Props) {
+export function Console({
+  projectId,
+  shell,
+  initial,
+  visible,
+  controller,
+  select,
+  ended,
+  full,
+  active,
+  caption,
+  activate,
+}: Props) {
   const node = useRef<HTMLDivElement>(null);
   const terminal = useRef<Terminal | null>(null);
   const dark = useEffectiveTheme() === 'dark';
@@ -59,6 +74,9 @@ export function Console({ projectId, shell, initial, visible, controller, select
       fontSize: 14,
       lineHeight: 1.27,
       scrollback: 10000,
+      // Al redimensionar, ConPTY vuelve a pintar el área visible sin recuperar el historial.
+      windowsPty: { backend: 'conpty' },
+      reflowCursorLine: true,
       allowTransparency: true,
       theme: { ...theme(document.documentElement.dataset.theme === 'dark'), background: '#00000000' },
       documentOverride: styles.proxy,
@@ -182,10 +200,22 @@ export function Console({ projectId, shell, initial, visible, controller, select
     if (terminal.current) terminal.current.options.theme = { ...theme(dark), background: '#00000000' };
   }, [dark]);
   useEffect(() => {
-    if (visible) terminal.current?.focus();
-  }, [visible, full]);
+    if (visible && active) terminal.current?.focus();
+  }, [visible, full, active, caption]);
   return (
-    <div className="transcript live-console" hidden={!visible} onClick={() => terminal.current?.focus()}>
+    <div
+      className="transcript live-console"
+      data-current={active}
+      hidden={!visible}
+      onFocusCapture={activate}
+      onPointerDownCapture={activate}
+      onClick={() => terminal.current?.focus()}
+    >
+      {caption && (
+        <button className="console-caption" onClick={activate}>
+          {caption}
+        </button>
+      )}
       <div className="saludo compacta">
         <Rotulo />
       </div>

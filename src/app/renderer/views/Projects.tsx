@@ -24,7 +24,9 @@ function GitCell({ projectId, version }: { projectId: string; version: number })
       ? t('proyectos.git.sinCambios')
       : git.tree === 'conflictos'
         ? t('proyectos.git.conflictos')
-        : t('proyectos.git.cambios', { n: git.changedFiles });
+        : git.changedFiles === 1
+          ? t('proyectos.git.unCambio')
+          : t('proyectos.git.cambios', { n: git.changedFiles });
   return (
     <span className="flex flex-wrap items-center gap-1.5" data-testid="git-cell" data-tree={git.tree}>
       <span className="flex items-center gap-1 font-mono text-xs text-muted">

@@ -1,6 +1,9 @@
 import { Icon, type IconName } from '../components/Icon';
 export function Glyph({ name, size = 16 }: { name: string; size?: number }) {
   const paths: Record<string, string> = {
+    columns: 'M3 4h18v16H3zM12 4v16',
+    rows: 'M3 4h18v16H3zM3 12h18',
+    single: 'M3 4h18v16H3z',
     acoplar: 'M3 4h18v16H3zM3 14h18M9 8l3 3 3-3',
     enviar: 'M12 20V4m-7 7 7-7 7 7',
     insertar: 'M20 5v7a3 3 0 0 1-3 3H4m5-5-5 5 5 5',

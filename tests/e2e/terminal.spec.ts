@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
-test('[RF-MEMORY-002] [RF-TERMINAL-003] [RF-TERMINAL-005] [RF-TERMINAL-013] Studio conserva sesiones entre panel y módulo, y redacta la vista previa', async () => {
+test('[RF-MEMORY-002] [RF-TERMINAL-003] [RF-TERMINAL-004] [RF-TERMINAL-005] [RF-TERMINAL-013] Studio conserva sesiones entre panel y módulo, y redacta la vista previa', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   const run = createTestRun('nous-studio-');
   const dir = join(run.root, 'NOUS');
@@ -93,6 +93,31 @@ test('[RF-MEMORY-002] [RF-TERMINAL-003] [RF-TERMINAL-005] [RF-TERMINAL-013] Stud
       await term.getByRole('tab', { name: /CMD/ }).click();
       await expect(rows).toContainText('542');
       await shot('sesion');
+      await term.getByRole('button', { name: 'Dividir en columnas' }).click();
+      await expect(rows).toHaveCount(2);
+      await expect(rows.nth(1)).toContainText('NOUS>', { timeout: 15000 });
+      await page.keyboard.type('set /a 1221+12');
+      await page.keyboard.press('Enter');
+      await expect(rows.nth(1)).toContainText('1233');
+      await expect(rows.nth(0)).not.toContainText('1233');
+      await term.getByRole('button', { name: 'Apilar sesiones' }).click();
+      await expect(term.locator('.console-layout')).toHaveAttribute('data-layout', 'rows');
+      await page.keyboard.type('set /a 7777+11');
+      await page.keyboard.press('Enter');
+      await expect(rows.nth(1)).toContainText('7788');
+      await term.locator('.console-caption').first().click();
+      await page.keyboard.type('set /a 6222+33');
+      await page.keyboard.press('Enter');
+      await expect(rows.nth(0)).toContainText('6255');
+      await expect(rows.nth(1)).not.toContainText('6255');
+      await shot('dividida');
+      await term.getByRole('button', { name: 'Ver solo la sesión activa' }).click();
+      await expect(rows).toHaveCount(1);
+      await page.keyboard.type('set /a 2121+21');
+      await page.keyboard.press('Enter');
+      await expect(rows).toContainText('2142');
+      await term.getByRole('button', { name: 'Cerrar CMD 2', exact: true }).click();
+      await term.getByRole('button', { name: 'Cerrar sesión' }).click();
       const question = term.getByRole('textbox', { name: 'Pregunta a NOUS' });
       await question.fill('¿Cómo reviso los cambios en Git?');
       await term.getByRole('button', { name: 'Revisar consulta' }).click();

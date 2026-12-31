@@ -14,6 +14,7 @@ import './arctic.css';
 import './bienvenida.css';
 import './sesion.css';
 
+type Layout = { first: number; second: number; axis: 'columns' | 'rows' };
 interface Tab {
   key: number;
   shell: ShellInfo;
@@ -110,6 +111,7 @@ export default function TerminalView({ dock, project }: Props) {
   const [problem, report] = useState('');
   const [branch, setBranch] = useState('Consultando Git…');
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const [pair, split] = useState<Layout>();
   const [current, select] = useState(0);
   const [personal, setPersonal] = useState(true);
   const [chooser, choose] = useState(false);
@@ -123,10 +125,12 @@ export default function TerminalView({ dock, project }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const controls = useRef(new Map<number, Controls>());
   const active = tabs.find((t) => t.key === current);
+  const layout = full && personal && (pair?.first === current || pair?.second === current) ? pair : undefined;
   const preferred = catalog?.shells.find((s) => s.available);
   const projectId = project?.id;
   const root = project?.path ?? '';
   const pick = useCallback((key: number) => {
+    split((pair) => (pair?.first === key || pair?.second === key ? pair : undefined));
     select(key);
     setPersonal(true);
     find(false);
@@ -181,21 +185,32 @@ export default function TerminalView({ dock, project }: Props) {
     return () => document.removeEventListener('pointerdown', close);
   }, [chooser]);
   const hasSpace = tabs.length < 8;
-  const add = (shell = preferred) => {
+  const add = (shell = preferred, axis?: Layout['axis']) => {
     if (!shell || !hasSpace) return;
     const key = ++serial.current;
     const used = tabs.filter((t) => t.shell.id === shell.id);
     let n = 1;
     while (used.some((t) => t.title === tab(shell, key, n).title)) n++;
-    setTabs((t) => [...t, tab(shell, key, n)]);
+    const next = tab(shell, key, n);
+    if (axis) next.initial = '';
+    setTabs((t) => [...t, next]);
     pick(key);
+    if (axis) split({ first: current, second: key, axis });
     requestAnimationFrame(() => input.current?.focus());
+  };
+  const rearrange = (next?: Layout) => {
+    split(next);
+    controls.current.get(current)?.focus();
   };
   const remove = (t: Tab) => {
     const rest = tabs.filter((x) => x.key !== t.key);
     setTabs(rest);
-    if (current === t.key) pick(rest.at(-1)?.key ?? 0);
+    if (pair && (pair.first === t.key || pair.second === t.key)) {
+      split(undefined);
+      pick(pair.first === t.key ? pair.second : pair.first);
+    } else if (current === t.key) pick(rest.at(-1)?.key ?? 0);
     confirm(undefined);
+    if (t.key !== current) requestAnimationFrame(() => controls.current.get(current)?.focus());
   };
   const update = (key: number, data: Partial<Tab>) =>
     setTabs((t) => t.map((a) => (a.key === key ? { ...a, ...data } : a)));
@@ -492,6 +507,35 @@ export default function TerminalView({ dock, project }: Props) {
                 <Nucleo size={17} />
                 <span>{selected ? 'Analizar selección' : 'Asistente IA'}</span>
               </button>
+              {full &&
+                active.initial !== null &&
+                (layout ? (
+                  <>
+                    <Tool
+                      name={layout.axis === 'columns' ? 'rows' : 'columns'}
+                      title={layout.axis === 'columns' ? 'Apilar sesiones' : 'Poner sesiones en paralelo'}
+                      click={() =>
+                        rearrange({ ...layout, axis: layout.axis === 'columns' ? 'rows' : 'columns' })
+                      }
+                    />
+                    <Tool name="single" title="Ver solo la sesión activa" click={() => rearrange()} />
+                  </>
+                ) : (
+                  <>
+                    <Tool
+                      name="columns"
+                      title="Dividir en columnas"
+                      disabled={!hasSpace || active.ended}
+                      click={() => add(active.shell, 'columns')}
+                    />
+                    <Tool
+                      name="rows"
+                      title="Dividir en filas"
+                      disabled={!hasSpace || active.ended}
+                      click={() => add(active.shell, 'rows')}
+                    />
+                  </>
+                ))}
               <Tool
                 name="find"
                 title="Buscar en la salida"
@@ -541,28 +585,43 @@ export default function TerminalView({ dock, project }: Props) {
           </div>
         )}
         {!personal ? <Agents /> : welcome}
-        {project &&
-          tabs.map(
-            (t) =>
-              t.initial !== null && (
-                <Console
-                  key={t.key}
-                  projectId={project.id}
-                  shell={t.shell.id}
-                  initial={t.initial}
-                  full={full}
-                  visible={personal && visible && current === t.key}
-                  controller={(c) => {
-                    if (c) controls.current.set(t.key, c);
-                    else controls.current.delete(t.key);
-                  }}
-                  select={(has) => {
-                    if (t.key === current) highlight(has);
-                  }}
-                  ended={() => update(t.key, { ended: true })}
-                />
-              ),
-          )}
+        <div
+          className="console-layout"
+          data-layout={layout?.axis}
+          hidden={!personal || active?.initial == null}
+        >
+          {project &&
+            tabs.map(
+              (t) =>
+                t.initial !== null && (
+                  <Console
+                    key={t.key}
+                    projectId={project.id}
+                    shell={t.shell.id}
+                    initial={t.initial}
+                    full={full}
+                    visible={
+                      personal &&
+                      visible &&
+                      (current === t.key || layout?.first === t.key || layout?.second === t.key)
+                    }
+                    active={current === t.key}
+                    caption={layout ? t.title : ''}
+                    activate={() => {
+                      if (current !== t.key) pick(t.key);
+                    }}
+                    controller={(c) => {
+                      if (c) controls.current.set(t.key, c);
+                      else controls.current.delete(t.key);
+                    }}
+                    select={(has) => {
+                      if (t.key === current) highlight(has);
+                    }}
+                    ended={() => update(t.key, { ended: true })}
+                  />
+                ),
+            )}
+        </div>
         {project &&
           tabs.map((t) => (
             <Assistant

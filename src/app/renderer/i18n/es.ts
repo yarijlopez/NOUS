@@ -210,6 +210,7 @@ export const es = {
   'proyectos.git.noDisponible': 'Git no disponible',
   'proyectos.git.sinCambios': 'Sin cambios',
   'proyectos.git.conflictos': 'Conflictos',
+  'proyectos.git.unCambio': '1 cambio',
   'proyectos.git.cambios': '{n} cambios',
   'proyectos.git.headSeparado': 'HEAD separado',
   'proyectos.git.worktrees': '{n} worktrees',

@@ -172,3 +172,56 @@
 #terminal .tool {
   font-size: 12px;
 }
+
+#terminal .console-layout {
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+}
+#terminal .console-layout[data-layout] {
+  display: grid;
+  gap: 1px;
+  background: var(--color-line);
+  grid-template-rows: minmax(0, 1fr);
+}
+#terminal .console-layout[data-layout='columns'] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+#terminal .console-layout[data-layout='rows'] {
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+[data-dock='full'] #terminal .console-layout[data-layout] .live-console {
+  padding: 0 10px 8px;
+  background: var(--color-panel);
+}
+#terminal .console-layout[data-layout] .saludo {
+  display: none;
+}
+#terminal .console-caption {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  width: 100%;
+  color: var(--color-muted);
+  padding: 7px 3px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+#terminal [data-current='true'] .console-caption {
+  border-color: var(--color-accent-ink);
+  color: var(--color-accent-ink);
+}
+[data-dock='on'] #terminal .ideas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+[data-dock='on'] #terminal .ideas button {
+  white-space: normal;
+  min-width: 0;
+  height: 100%;
+  text-align: left;
+  gap: 6px;
+  padding: 4px 6px;
+  line-height: 1.18;
+}

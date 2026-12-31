@@ -14,7 +14,7 @@ describe('Contexto acotado de consulta', () => {
     const result = reduceTerminalOutput(repeated);
     expect(result).toEqual({ text: 'dato [líneas omitidas: 999]', omittedLines: 999 });
     expect(reduceTerminalOutput('[=   ] 20%\r[=== ] 80%\r[====] 100%\nerror 1\nerror 2')).toEqual({
-      text: '[====] 100% [líneas omitidas: 2]\nerror 1\nerror 2',
+      text: '[====] 100% [+2]\nerror 1\nerror 2',
       omittedLines: 2,
     });
   });

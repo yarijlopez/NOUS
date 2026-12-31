@@ -1,5 +1,5 @@
 import type { Draft, Preview, AdvisorProvider } from '../../../shared/contracts/ipc/consultations';
-import { estimateTokens, plainOutput } from '../../../modules/cortex/public';
+import { estimateTokens, plainOutput, reduceTerminalOutput } from '../../../modules/cortex/public';
 
 export function previewConsultation(input: Draft, redact: (text: string) => string): Preview {
   const sharing = ['fusion', 'revision_cruzada', 'consejo'].includes(input.mode);
@@ -7,7 +7,8 @@ export function previewConsultation(input: Draft, redact: (text: string) => stri
   const providers: AdvisorProvider[] = [first];
   if (sharing || input.mode === 'comparar') providers.push(first === 'codex' ? 'claude-code' : 'codex');
   const question = redact(plainOutput(input.question)).trim();
-  const selection = redact(plainOutput(input.selection));
+  const filtered = redact(plainOutput(input.selection));
+  const { text: selection, omittedLines } = reduceTerminalOutput(filtered);
   return {
     ...input,
     calls: { manual: 1, automatico: 1, comparar: 2, fusion: 5, revision_cruzada: 3, consejo: 7 }[input.mode],
@@ -15,7 +16,8 @@ export function previewConsultation(input: Draft, redact: (text: string) => stri
     selection,
     providers,
     sharing,
-    redacted: question !== input.question || selection !== input.selection,
+    omittedLines,
+    redacted: question !== input.question || filtered !== input.selection,
     estimatedInput: estimateTokens(question + '\n' + selection),
   };
 }

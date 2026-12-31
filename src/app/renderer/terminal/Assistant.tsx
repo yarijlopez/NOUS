@@ -231,8 +231,8 @@ export function Assistant({
                 <p>
                   {mode === 'automatico' &&
                     'Se elegirá el agente preferido si está disponible o el otro agente verificado. '}
-                  Solo texto. Revisa la vista previa antes de enviar. Una llamada en curso puede superar el
-                  presupuesto.
+                  Solo texto. El consumo se comprueba antes y después de cada turno. Una llamada en curso
+                  puede superar el presupuesto.
                 </p>
               </div>
             )}
@@ -308,6 +308,12 @@ export function Assistant({
               <strong>{reply ? 'Tu consulta' : 'Vista previa · ' + options[preview.mode]}</strong>
               <p>{preview.question}</p>
               {preview.selection && <pre>{preview.selection}</pre>}
+              {preview.omittedLines > 0 && (
+                <p>
+                  Se omitieron {preview.omittedLines} líneas de repetición o progreso. El original sigue en la
+                  consola.
+                </p>
+              )}
               {preview.redacted && (
                 <p className="warn">Se filtraron datos sensibles o secuencias de control.</p>
               )}

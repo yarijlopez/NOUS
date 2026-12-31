@@ -1,3 +1,5 @@
+import { compactSelection } from './compact-selection';
+
 // CT-I-01, RF-TERMINAL-015. Una salida de texto nunca es un canal de instrucciones.
 // Descarta CSI y las cadenas OSC, DCS, SOS, PM y APC, incluidas sus formas C1 y las truncadas.
 export function plainOutput(input: string): string {
@@ -34,22 +36,8 @@ export function plainOutput(input: string): string {
 
 /** Solo para extractos o para preparar la vista previa. La selección confirmada no se resume de nuevo. */
 export function reduceTerminalOutput(input: string): { text: string; omittedLines: number } {
-  const lines = plainOutput(input).split('\n');
-  const result: string[] = [];
-  let omittedLines = 0;
-  const bar = /^\s*\[[-= #█░▓>.]{3,}\]\s*\d{1,3}%\s*$/u;
-  for (let i = 0; i < lines.length;) {
-    const first = lines[i] ?? '';
-    const progress = bar.test(first);
-    let end = i + 1;
-    while (end < lines.length && (lines[end] === first || (progress && bar.test(lines[end] ?? '')))) end++;
-    const omitted = end - i - 1;
-    omittedLines += omitted;
-    const last = lines[end - 1] ?? first;
-    result.push(omitted ? last + ' [líneas omitidas: ' + String(omitted) + ']' : last);
-    i = end;
-  }
-  return { text: result.join('\n'), omittedLines };
+  const { text, omitted } = compactSelection(plainOutput(input));
+  return { text, omittedLines: omitted };
 }
 
 export const MAX_PROMPT_CHARS = 32_000;

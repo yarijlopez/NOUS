@@ -23,6 +23,7 @@ export const previewSchema = draftSchema.extend({
   calls: z.int().min(1).max(7),
   estimatedInput: z.int().nonnegative(),
   redacted: z.boolean(),
+  omittedLines: z.int().min(0).max(20000),
 });
 export type Preview = z.infer<typeof previewSchema>;
 const usage = z.strictObject({

@@ -85,7 +85,9 @@ function GitSummary({ projectId }: { projectId: string }) {
       ? t('control.git.sinCambios')
       : git.tree === 'conflictos'
         ? t('control.git.conflictos')
-        : t('proyectos.git.cambios', { n: git.changedFiles });
+        : git.changedFiles === 1
+          ? t('proyectos.git.unCambio')
+          : t('proyectos.git.cambios', { n: git.changedFiles });
   return (
     <p className="flex items-center gap-1.5 text-sm text-muted" data-testid="git-summary">
       <Icon name="git" size={14} />
