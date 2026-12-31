@@ -1,6 +1,6 @@
 # Evolution y las ejecuciones verificadas
 
-Este incremento incorpora el núcleo local de Evolution en `src/modules/evolution`. Sus dos operaciones, `report` y `propose`, se prueban con puertos simulados. Todavía no están disponibles en Studio. Las consultas de texto y las demostraciones de M0 carecen de las evidencias necesarias para alimentar este flujo.
+Este documento describe el núcleo local de Evolution en `src/modules/evolution`. Sus dos operaciones, `report` y `propose`, se prueban con puertos simulados. La entrega posterior de [aprendizaje de consultas](Aprendizaje-de-consultas.md) las conecta con Studio para resultados de texto verificados manualmente. Las demostraciones de M0 quedan excluidas.
 
 ## Qué admite
 
@@ -14,7 +14,7 @@ El informe considera hasta 100 ejecuciones recientes del proyecto. Cada ejecuci�
 
 La solicitud de propuesta solo admite proyecto y ejecución. Evolution consulta de nuevo el historial y redacta un procedimiento a partir del orden y los tipos de paso. Conserva las referencias de comprobación, archivos, commit disponible y aprobación original. Una decisión independiente de la usuaria debe autorizar esa propuesta. Se vuelve a consultar la evidencia tras la decisión. Si cambió, se interrumpe la operación. El único destino admitido es un procedimiento candidato del mismo proyecto, con confianza inicial baja. No se activa ni se comparte con agentes. Las notas manuales de Studio siguen su propio flujo.
 
-## Integración pendiente
+## Integración pendiente para ejecuciones de código
 
 El modelo M0 todavía no aporta el vínculo `result_approval_id`, la aprobación del resultado ni los pasos y comprobaciones completos. Faltan los adaptadores de lectura de Memory, la revisión de Studio y la persistencia de propuestas y candidatos. La composición en `main` deberá validar el proyecto activo, filtrar los datos, garantizar la aprobación vinculada al contenido, auditar cada decisión y conservar el motivo del rechazo. La escritura debe comprobar de forma atómica la decisión y la versión de origen y evitar duplicados por proyecto, tipo y ejecución. No se acredita persistencia real ni consumo de agentes en este incremento.
 

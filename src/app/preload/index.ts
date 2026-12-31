@@ -62,6 +62,7 @@ const api = deepFreeze<NousApi>({
     set: (input) => invoke(IpcChannel.budgetSet, input),
   },
   notes: {
+    learning: (input) => invoke(IpcChannel.notesLearning, input),
     choices: (projectId) => invoke(IpcChannel.notesChoices, { projectId }),
     list: (input) => invoke(IpcChannel.notesList, input),
     change: (input) => invoke(IpcChannel.notesChange, input),
@@ -76,6 +77,7 @@ const api = deepFreeze<NousApi>({
     cancel: (projectId, provider) =>
       invoke(IpcChannel.consultCancel, provider === undefined ? { projectId } : { projectId, provider }),
     history: (projectId) => invoke(IpcChannel.consultHistory, { projectId }),
+    closeInterrupted: (projectId, id) => invoke(IpcChannel.consultCloseInterrupted, { projectId, id }),
   },
   contractVersion: IPC_CONTRACT_VERSION,
   system: {

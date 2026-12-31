@@ -48,7 +48,14 @@ function Consultations({ projectId }: { projectId: string }) {
       ) : !items.length ? (
         <p>Aún no hay envíos.</p>
       ) : (
-        items.map((item) => <ConsultationUsage key={item.id} item={item} />)
+        items.map((item) => (
+          <ConsultationUsage
+            key={item.id}
+            item={item}
+            projectId={projectId}
+            refresh={() => reload((r) => r + 1)}
+          />
+        ))
       )}
     </Panel>
   );

@@ -24,7 +24,7 @@ La comprobación compara los SHA-256 de los archivos registrados con los previst
 - La intención y la referencia a la operación más reciente se guardan juntas en PostgreSQL mediante Memory, en los ajustes del proyecto. Se guardan identificadores, rutas relativas, selección, huellas, avance y estado. La ruta absoluta de destino y los textos completos quedan fuera de ese registro. Se auditan la decisión y la verificación. Cada copia tiene una entrada propia para poder revisar una operación anterior aunque se cree otra.
 - La comprobación de rutas y archivos reduce el riesgo de cambios simultáneos. No impide que otro proceso de la misma cuenta modifique datos durante la operación. El detector solo reconoce patrones y valores conocidos. La verificación demuestra coincidencia de bytes en el momento de la lectura.
 - RF-PROJ-008. El cotejo local comprueba el índice de las rutas autorizadas antes y después de leer la copia. Se detiene si el índice difiere del commit o se detectan bloqueos y operaciones Git pendientes, entre ellas fusiones y rebases. Las pruebas de `git-index.test.ts` cubren también entradas en conflicto, archivos omitidos y cambios durante la lectura.
-- Quedan pendientes los worktrees por ejecución, la integración en el árbol de la usuaria y la restauración de imágenes previas mediante el diario de ARCHITECTURE §21. Este incremento no otorga escritura en el proyecto y no certifica el cierre de M2.
+- El permiso de copia no concede escritura en el proyecto. La [aplicación al proyecto](./Aplicacion-de-cambios.md) requiere una autorización independiente. Quedan pendientes los worktrees por ejecución y la restauración guiada mediante el diario de ARCHITECTURE §21.
 
 ## Pruebas
 

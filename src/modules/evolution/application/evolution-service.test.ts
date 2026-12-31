@@ -33,7 +33,7 @@ function sample(n = 10, project = projectId): RunEvidence {
       origin: 'resultado',
       state: 'aprobada',
       resolvedVia: 'ipc_usuaria',
-      resolvedAt: '2026-12-31T17:00:00.000Z',
+      resolvedAt: '2026-12-31T17:01:30.000Z',
     },
     steps: [
       { ...shared, id: id(n + 200), ordinal: 2, kind: 'revision', incidents: [incident, incident] },
@@ -114,6 +114,7 @@ describe('Evolution por proyecto', () => {
       { verificationStatus: 'no_aplica' },
       { resultApprovalId: id(6) },
       { approval: { ...run.approval, projectId: secondProject } },
+      { approval: { ...run.approval, resolvedAt: '2026-12-31T17:00:00.000Z' } },
       { approval: { ...run.approval, resolvedVia: 'sistema' } },
       { approval: { ...run.approval, origin: 'plan' } },
       { approval: { ...run.approval, runId: id(12) } },

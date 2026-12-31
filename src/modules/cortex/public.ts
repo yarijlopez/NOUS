@@ -8,6 +8,7 @@ export {
 } from './domain/context';
 export {
   ConsultationBudget,
+  combinedUsage,
   DEFAULT_CONSULTATION_BUDGET,
   ESTIMATED_REPLY_TOKENS,
   estimateTokens,

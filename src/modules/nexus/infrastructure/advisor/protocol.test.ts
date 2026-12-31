@@ -3,6 +3,7 @@ import {
   AdvisorAskSchema,
   AdvisorFrameSchema,
   AdvisorResultSchema,
+  AdvisorStatusSchema,
   type AdvisorFrame,
 } from '../../../../shared/contracts/advisor/v1';
 import { claudeArgs, claudeAuthenticated, checkClaude, askClaude, claudeSettings } from './claude';
@@ -361,6 +362,64 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
     };
     const result = await runAdvisor(req, new AbortController().signal, services);
     expect(result.data).toMatchObject({ ok: false, code: 'E-CONFIG' });
+  });
+  it('[RF-NEXUS-020] un acta válida no basta tras fallar la configuración efectiva', async () => {
+    const denied = async () => {
+      throw new Failure('E-CONFIG');
+    };
+    const result = await runAdvisor(
+      { ...req, type: 'status', data: { projectId, provider: 'codex' } },
+      new AbortController().signal,
+      {
+        profile: async () => profile,
+        login: denied,
+        capture: async () => 'codex-cli 0.174.0',
+        evidence: async () => 'verified',
+        withCli: denied,
+      },
+    );
+    expect(result.data).toMatchObject({ isolation: 'desconocido', available: false });
+    expect(result.data).not.toHaveProperty('audit');
+    expect(AdvisorStatusSchema.safeParse(result.data).success).toBe(true);
+  });
+  it('[RF-NEXUS-020] [RN-033] una autorización requiere evidencia vigente y cuota compatible', () => {
+    const audit = { revision, result: 'verified' };
+    const quota = {
+      checkedAt: 1,
+      credits: 'none',
+      limited: false,
+      includedPlan: true,
+      windows: [{ usedPercent: 1, durationMins: 300, resetsAt: 1000 }],
+    };
+    const available = {
+      provider: 'codex',
+      installed: true,
+      version: '0.174.0',
+      authentication: 'correcta',
+      isolation: 'verificado',
+      available: true,
+      detail: '',
+      audit,
+      quota,
+    };
+    const valid = (patch: object) => AdvisorStatusSchema.safeParse({ ...available, ...patch }).success;
+    expect(valid({})).toBe(true);
+    for (const change of [
+      { audit: undefined },
+      { audit: { ...audit, revision: 'advisor-text-5' } },
+      { quota: undefined },
+      { quota: { ...quota, credits: 'available' } },
+      { quota: { ...quota, limited: true } },
+      { quota: { ...quota, windows: [] } },
+    ])
+      expect(valid(change)).toBe(false);
+    const failed = {
+      available: false,
+      isolation: 'pendiente',
+      audit: { revision, result: 'case', failed: 'PoC-11' },
+    };
+    expect(valid(failed)).toBe(false);
+    expect(valid({ ...failed, provider: 'claude-code' })).toBe(true);
   });
   it('[RF-NEXUS-020] se verifica proveedor, vigencia y los 14 casos con evidencia única', () => {
     const data = report.parse({

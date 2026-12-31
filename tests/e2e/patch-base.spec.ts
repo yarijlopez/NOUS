@@ -1,5 +1,6 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
   mkdirSync,
   mkdtempSync,
@@ -16,7 +17,7 @@ import { basename, dirname, join } from 'node:path';
 import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta la selección al cambiar de commit', async () => {
-  test.setTimeout(90000);
+  test.setTimeout(150000);
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   const run = createTestRun('nous-base-');
   const app = await electron.launch({ args: [REPO], env: run.env() });
@@ -251,6 +252,111 @@ test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta 
       expect(readFileSync(copy, 'utf8')).toBe('Modificación externa');
       expect(readFileSync(file, 'utf8')).toBe(before);
       expect(git('rev-parse', 'HEAD')).toBe(nextHead);
+
+      // RN-002, RN-027. La primera autorización solo permite el respaldo.
+      // El doble de diálogos exige el orden, las rutas y el hash de la selección de este ensayo.
+      const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+      const expected = before.replace('a + b);', 'a + b, 0);');
+      const integrate = async (accept: boolean) => {
+        const previous = new Set(readdirSync(destination));
+        await app.evaluate(({ dialog }) => {
+          dialog.showMessageBox = ((_parent: unknown, options: { title: string; detail: string }) =>
+            Promise.resolve({
+              response:
+                options.title.includes('copia local') && options.detail.includes('src/total.ts') ? 1 : 0,
+              checkboxChecked: false,
+            })) as unknown as typeof dialog.showMessageBox;
+        });
+        await field.fill(text);
+        await modal.getByRole('checkbox', { name: 'Comparar con el último commit de Git' }).check();
+        await worktree.check();
+        await review.click();
+        await modal.getByRole('button', { name: 'Aceptar bloque 1' }).click();
+        await prepare.click();
+        const selected = modal.getByLabel('Propuesta seleccionada');
+        await expect(selected).toHaveValue(/a \+ b, 0/);
+        const diff = digest(await selected.inputValue());
+        await app.evaluate(
+          ({ dialog }, params) => {
+            let saved = false;
+            dialog.showMessageBox = ((
+              _parent: unknown,
+              { title, detail }: { title: string; detail: string },
+            ) => {
+              if (
+                ![
+                  params.root,
+                  params.destination,
+                  params.nextHead,
+                  params.diff,
+                  'src/total.ts · bloques 1',
+                ].every((s) => detail.includes(s))
+              )
+                throw Error('Datos de autorización inesperados.');
+              const copyOnly = !saved && title === 'Guardar respaldo antes de aplicar';
+              const applyNow = saved && title === 'Aplicar al proyecto · Escritura local';
+              if (
+                applyNow &&
+                !['seleccion.diff.txt', 'permisos específicos', '.nous-*.tmp'].every((s) =>
+                  detail.includes(s),
+                )
+              )
+                throw Error('Faltan las instrucciones de revisión.');
+              if (!copyOnly && !applyNow) throw Error('Orden de confirmación inesperado.');
+              saved = copyOnly;
+              return Promise.resolve({ response: copyOnly || params.accept ? 1 : 0, checkboxChecked: false });
+            }) as unknown as typeof dialog.showMessageBox;
+          },
+          { accept, root: realpathSync.native(root), destination, nextHead, diff },
+        );
+        await modal.getByRole('button', { name: 'Aplicar al proyecto', exact: true }).click();
+        const notice = accept
+          ? /Proyecto · Última comprobación · Cambios aplicados/
+          : /Conservaste el respaldo/;
+        await expect(modal.getByText(notice)).toBeVisible({ timeout: 30000 });
+        const created = readdirSync(destination).filter((folder) => !previous.has(folder));
+        expect(created).toHaveLength(1);
+        const [id] = created;
+        if (!id || !/^NOUS-[0-9a-f-]{36}$/.test(id)) throw Error('Falta el respaldo de la selección.');
+        const read = (part: string) => readFileSync(join(destination, id, part), 'utf8');
+        expect(JSON.parse(read('indice.json'))).toMatchObject({
+          id: id.slice(5),
+          head: nextHead,
+          diff,
+          files: [{ path: 'src/total.ts', selected: [1], before: digest(before), after: digest(expected) }],
+        });
+        expect(digest(read('seleccion.diff.txt'))).toBe(diff);
+        expect(read('antes-1.txt')).toBe(before);
+        expect(read('despues-1.txt')).toBe(expected);
+        expect(digest(readFileSync(file, 'utf8'))).toBe(digest(accept ? expected : before));
+        expect(git('rev-parse', 'HEAD')).toBe(nextHead);
+        expect(git('rev-parse', ':src/total.ts')).toBe(blob);
+        expect(git('diff', '--name-only')).toBe(accept ? 'src/total.ts' : '');
+      };
+      await integrate(false);
+      await integrate(true);
+      await page.screenshot({ path: join(captures, 'seleccion-aplicada.png') });
+
+      // RF-PROJ-014. Al reabrir se recupera el registro de Memory. Reconciliar no reaplica.
+      await modal.getByRole('button', { name: 'Cerrar revisión' }).click();
+      writeFileSync(file, local);
+      await page.getByRole('button', { name: 'Revisar parche', exact: true }).click();
+      await expect(modal.getByText(/Proyecto · Última comprobación · Cambios aplicados/)).toBeVisible();
+      await app.evaluate(({ dialog }) => {
+        dialog.showMessageBox = ((_parent: unknown, options: { title: string; detail: string }) =>
+          Promise.resolve({
+            response:
+              options.title === 'Reconciliar selección · Solo lectura' &&
+              options.detail.includes('src/total.ts')
+                ? 1
+                : 0,
+            checkboxChecked: false,
+          })) as unknown as typeof dialog.showMessageBox;
+      });
+      await modal.getByRole('button', { name: 'Comprobar copia' }).click();
+      await expect(modal.getByText(/Proyecto · Última comprobación · Conflicto/)).toBeVisible();
+      expect(readFileSync(file, 'utf8')).toBe(local);
+      expect(git('rev-parse', ':src/total.ts')).toBe(blob);
     } finally {
       disposeDestination();
     }

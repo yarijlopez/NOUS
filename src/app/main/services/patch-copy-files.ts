@@ -19,7 +19,7 @@ function requireSafe(condition: unknown): asserts condition {
 function absent(error: unknown) {
   return error instanceof Error && 'code' in error && error.code === 'ENOENT';
 }
-async function directory(path: string) {
+export async function directory(path: string) {
   const s = await lstat(path, { bigint: true });
   requireSafe(!PathGuard.checkSyntax(path) && s.isDirectory() && !s.isSymbolicLink() && s.ino > 0n);
   requireSafe((await realpath(path)) === path);
@@ -109,7 +109,7 @@ export async function writeCopy(
   }
 }
 
-async function fileHash(path: string) {
+export async function fileHash(path: string) {
   requireSafe(!PathGuard.checkSyntax(path));
   const s = await lstat(path, { bigint: true });
   requireSafe(
@@ -143,6 +143,8 @@ async function fileHash(path: string) {
     }
     requireSafe(offset === Number(s.size) && (await realpath(path)) === path);
     await valid();
+    const current = await lstat(path, { bigint: true });
+    requireSafe(current.dev === s.dev && current.ino === s.ino && current.ctimeNs === s.ctimeNs);
     return digestCopy(bytes.subarray(0, offset));
   } finally {
     await file.close();

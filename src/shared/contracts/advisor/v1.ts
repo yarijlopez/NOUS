@@ -2,6 +2,8 @@
 import { advisorUsageSchema as usage } from './usage';
 import { z } from 'zod';
 import { UUID_PATTERN } from '../../kernel/ids';
+import { ADVISOR_REVISION, advisorChecks, claudeChecks } from '../../kernel/advisor-checks';
+export { advisorChecks, type AdvisorCheck } from '../../kernel/advisor-checks';
 
 export const AdvisorProviderSchema = z.enum(['codex', 'claude-code']);
 export type AdvisorProvider = z.infer<typeof AdvisorProviderSchema>;
@@ -37,6 +39,11 @@ export const AdvisorQuotaSchema = z.strictObject({
   limited: z.boolean(),
 });
 export type AdvisorQuota = z.infer<typeof AdvisorQuotaSchema>;
+const audit = z.strictObject({
+  revision: z.literal(ADVISOR_REVISION),
+  result: z.enum(['verified', 'missing', 'unsigned', 'invalid', 'case', 'binary']),
+  failed: z.enum(claudeChecks).optional(),
+});
 export const AdvisorStatusSchema = z
   .strictObject({
     provider: AdvisorProviderSchema,
@@ -50,12 +57,32 @@ export const AdvisorStatusSchema = z
     available: z.boolean(),
     detail: z.string().max(600),
     isolation: z.enum(['pendiente', 'verificado', 'desconocido']),
+    audit: audit.optional(),
     quota: AdvisorQuotaSchema.optional(),
   })
   .refine(
     (s) =>
+      !s.audit ||
+      (!!s.version &&
+        s.isolation === (s.audit.result === 'verified' ? 'verificado' : 'pendiente') &&
+        (s.audit.failed === undefined ||
+          (s.audit.result === 'case' && advisorChecks(s.provider).includes(s.audit.failed)))),
+  )
+  .refine(
+    (s) =>
       !s.available ||
-      (s.installed && !!s.version && s.authentication === 'correcta' && s.isolation === 'verificado'),
+      (s.installed &&
+        !!s.version &&
+        s.authentication === 'correcta' &&
+        s.isolation === 'verificado' &&
+        s.audit?.result === 'verified' &&
+        s.quota?.includedPlan === true &&
+        !s.quota.limited &&
+        s.quota.credits === 'none' &&
+        s.quota.windows.some(
+          (w) => !w.scope && w.resetsAt !== null && w.resetsAt > (s.quota?.checkedAt ?? 0),
+        ) &&
+        s.quota.windows.every((w) => w.usedPercent < 100)),
   );
 export type AdvisorStatus = z.infer<typeof AdvisorStatusSchema>;
 export type AdvisorUsage = z.infer<typeof usage>;

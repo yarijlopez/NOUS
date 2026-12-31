@@ -110,6 +110,32 @@ const system = surface.extend({
   session_id: session,
 });
 const receipt = z.object({ still_queued: empty, cancelled: z.array(z.string()).optional() });
+// RF-NEXUS-009/015. El canal de texto nunca tiene permisos de herramientas.
+// Una solicitud inesperada solo puede obtener una negativa para esa solicitud.
+const toolRequest = z.object({
+  type: z.literal('control_request'),
+  request_id: z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/),
+  request: z.object({
+    subtype: z.literal('can_use_tool'),
+    tool_name: z.string().min(1).max(256),
+    tool_use_id: z.string().min(1).max(256),
+    input: z.record(z.string(), z.unknown()),
+  }),
+});
+const noTools = 'La consulta es de solo texto. NOUS ha rechazado el uso de herramientas.';
+async function denyTool(pipe: Pipe, data: unknown): Promise<never> {
+  const request = toolRequest.safeParse(data);
+  requirePolicy(request.success);
+  await pipe.send({
+    type: 'control_response',
+    response: {
+      request_id: request.data.request_id,
+      subtype: 'success',
+      response: { behavior: 'deny', message: noTools, interrupt: true },
+    },
+  });
+  throw new Failure('E-CONFIG', noTools);
+}
 const assistant = z.object({
   message: z.object({
     content: z.array(z.object({ type: z.enum(['text', 'thinking', 'redacted_thinking']) })),
@@ -227,6 +253,10 @@ async function readTurn(pipe: Pipe, interrupted: () => boolean): Promise<Advisor
     const message = readEnvelope(data);
     if (message.session_id !== undefined && sessionId !== undefined)
       requirePolicy(message.session_id === sessionId);
+    if (message.type === 'control_request') {
+      requirePolicy(sessionId && !interrupted());
+      return denyTool(pipe, data);
+    }
     if (isHeartbeat(message)) continue;
     if (message.type === 'control_response') {
       requirePolicy(interrupted() && receipt.safeParse(readControl(data, '4')).success);

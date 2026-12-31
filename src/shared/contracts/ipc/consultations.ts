@@ -35,6 +35,7 @@ export const previewSchema = query
   })
   .refine(singleSource);
 export type Preview = z.infer<typeof previewSchema>;
+export const closeInterruptedSchema = z.strictObject({ projectId: z.uuid(), id: z.uuid() });
 const summary = z.strictObject({
   ok: z.boolean(),
   message: z.string().max(800),
@@ -62,6 +63,19 @@ export const historySchema = z
       at: z.iso.datetime(),
       mode,
       note: noteRefSchema.optional(),
+      // Opcionales para las primeras consultas v1. No contienen texto del envío ni permisos.
+      budgetTokens: query.shape.budgetTokens.optional(),
+      lifecycle: z
+        .discriminatedUnion('state', [
+          z.strictObject({ state: z.literal('activa') }),
+          z.strictObject({ state: z.literal('finalizada') }),
+          z.strictObject({
+            state: z.literal('interrumpida'),
+            detectedAt: z.iso.datetime(),
+            closedAt: z.iso.datetime().optional(),
+          }),
+        ])
+        .optional(),
       turns: z
         .array(
           z.strictObject({
@@ -69,11 +83,23 @@ export const historySchema = z
             phase: z.enum(['independiente', 'intercambio', 'revision', 'sintesis']),
             status: z.enum(['pendiente', 'confirmado', 'incierto']),
             inputChars: z.int().nonnegative(),
+            reservedTokens: z.int().positive().optional(),
+            estimatedTokens: z.int().nonnegative().optional(),
             usage,
           }),
         )
         .max(7),
       providers: z.array(AdvisorProviderSchema).max(2),
+      // Solo main genera este cierre para consultas reales completas. Los historiales anteriores siguen siendo legibles.
+      learning: z
+        .strictObject({
+          source: z.literal('advisor'),
+          projectId: z.uuid(),
+          endedAt: z.iso.datetime({ precision: 3 }),
+          participants: z.array(z.uuid()).min(1).max(2),
+          steps: z.array(z.uuid()).min(1).max(7),
+        })
+        .optional(),
     }),
   )
   .max(50);
@@ -88,4 +114,5 @@ export interface ConsultationApi {
   submit(preview: Preview, token: string): Promise<Result<Reply>>;
   cancel(projectId: string, provider?: AdvisorProvider): Promise<Result<boolean>>;
   history(projectId: string): Promise<Result<ConsultationHistory>>;
+  closeInterrupted(projectId: string, id: string): Promise<Result<boolean>>;
 }

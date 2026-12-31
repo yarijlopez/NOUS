@@ -87,6 +87,24 @@ test('[RF-CORTEX-015] [RF-STUDIO-004] Cuotas por agente, alertas, caducidad y fo
     await expect(codex.getByText('Consultas bloqueadas')).toBeVisible();
     await expect(claude.getByText('Consultas habilitadas')).toBeVisible();
     await page.clock.fastForward(61_000);
+    await codex.locator('summary').click();
+    await expect(codex.getByText(/Revisar ISO-09/)).toBeVisible();
+    await expect(codex.getByRole('listitem')).toHaveCount(17);
+    await claude.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await expect(claude.getByRole('listitem')).toHaveCount(19);
+    await expect(claude.getByText('PoC-11', { exact: true })).toBeVisible();
+    await expect(codex.getByText('PoC-11', { exact: true })).toHaveCount(0);
+    for (const element of [codex, claude]) {
+      expect(await element.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+    }
+    await page.setViewportSize({ width: 1320, height: 1280 });
+    for (const theme of ['claro', 'oscuro']) {
+      await page.evaluate((dark) => {
+        document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+      }, theme === 'oscuro');
+      await main.screenshot({ path: join(captures, 'aislamiento-' + theme + '.png') });
+    }
     await expect(codex.getByText('Consultas bloqueadas')).toBeVisible();
     await expect(codex.getByText('Volver a comprobar')).toHaveCount(0);
     const monitor = main.getByRole('checkbox', { name: /Actualizar la cuota/ });

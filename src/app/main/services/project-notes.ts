@@ -1,10 +1,11 @@
-// RF-MEMORY-002/003/006 a 010. Notas manuales de Studio, no conocimiento generado
-// por Evolution (RN-012, INV-50). El vínculo con una consulta solo documenta el contexto.
+// RF-MEMORY-002/003/006 a 010. El vínculo manual con una consulta solo documenta el contexto.
+// Solo el puerto interno de Evolution puede acreditar un procedimiento observado.
 // Alcance temporal: settings por proyecto, sin búsqueda nativa ni historial de archivos.
 // No sustituye VersioningService, la verificación de ejecuciones ni el catálogo de Memory.
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import type { SettingsRepository } from '../../../modules/memory/public';
+import type { ProcedureTrace } from '../../../shared/contracts/ipc/learning';
 import type { SecretDetector } from '../../../modules/sentinel/public';
 import {
   NOTES_LIMIT,
@@ -32,6 +33,7 @@ type Stored = z.infer<typeof storedNoteSchema>;
 type Revision = Stored['revisions'][number];
 type Source = z.infer<typeof sourceSchema>;
 type Store = Pick<SettingsRepository, 'getForProject' | 'setForProject'>;
+export type ActivateProcedure = (note: ProjectNote) => Promise<boolean>;
 const records = z.array(storedNoteSchema).max(NOTES_LIMIT);
 const references = z.array(sourceSchema.extend({ ok: z.boolean() }).strip()).max(50);
 const normalize = (s: string) =>
@@ -76,7 +78,18 @@ function allowed(before: Revision['action'] | undefined, next: Revision['action'
   );
 }
 function consistent(note: Stored) {
+  const trace = note.procedure;
+  if (
+    trace &&
+    (note.kind !== 'leccion' ||
+      trace.projectId !== note.projectId ||
+      trace.examples[0]?.runId !== note.source?.id ||
+      new Set(trace.examples.map((e) => e.runId)).size !== trace.examples.length ||
+      new Set(trace.examples.map((e) => e.approvalId)).size !== trace.examples.length)
+  )
+    return false;
   return note.revisions.every((rev, i) => {
+    if (rev.by !== (trace && i === 0 ? 'evolution' : 'usuaria')) return false;
     const prev = note.revisions[i - 1];
     if (rev.version !== i + 1 || !allowed(prev?.action, rev.action)) return false;
     const hash = fingerprint(rev.content);
@@ -232,7 +245,40 @@ export class ProjectNotesService {
   }
 
   // La composición serializa también el cambio de proyecto (ProjectGate en main).
-  async change(input: NoteCommand, correlation: string): Promise<Result<ProjectNote>> {
+  async change(
+    input: NoteCommand,
+    correlation: string,
+    activate?: ActivateProcedure,
+  ): Promise<Result<ProjectNote>> {
+    return this.update(input, correlation, undefined, activate);
+  }
+
+  async procedureKeys(projectId: string) {
+    const { notes } = await this.load(projectId, false);
+    return new Set(notes.flatMap((note) => (note.procedure ? [note.procedure.key] : [])));
+  }
+
+  /** Exclusivo de main. El contrato de notes.change prohíbe aportar una procedencia. */
+  async addProcedure(trace: ProcedureTrace, content: NoteContent, correlation: string) {
+    return this.update(
+      {
+        projectId: trace.projectId,
+        action: 'create',
+        kind: 'leccion',
+        content,
+        consultationId: trace.examples[0]?.runId ?? null,
+      },
+      correlation,
+      trace,
+    );
+  }
+
+  private async update(
+    input: NoteCommand,
+    correlation: string,
+    trace?: ProcedureTrace,
+    activate?: ActivateProcedure,
+  ): Promise<Result<ProjectNote>> {
     const parsed = noteCommandSchema.safeParse(input);
     if (!parsed.success)
       return fail('E-VALIDATION', 'Revisa los campos, sus límites y la fecha.', correlation);
@@ -258,7 +304,15 @@ export class ProjectNotesService {
         const source = sources.find((s) => s.id === command.consultationId) ?? null;
         if (command.consultationId !== null && !source)
           return fail('E-VALIDATION', 'Selecciona una consulta completada de este proyecto.', correlation);
-        note = { id: this.time.newId(), projectId, kind: command.kind, source, revisions: [] };
+        if (trace && (!source || notes.some((n) => n.procedure?.key === trace.key))) return conflict();
+        note = {
+          id: this.time.newId(),
+          projectId,
+          kind: command.kind,
+          source,
+          revisions: [],
+          ...(trace ? { procedure: trace } : {}),
+        };
         if (notes.some((n) => n.id === note.id)) return conflict();
       } else {
         const existing = notes.find((n) => n.id === command.id);
@@ -310,14 +364,25 @@ export class ProjectNotesService {
         at,
         action,
         content,
-        by: 'usuaria',
+        by: trace ? 'evolution' : 'usuaria',
         sha256: fingerprint(content),
         ...(original ? { sourceVersion: original.version } : {}),
         reason: 'reason' in command ? command.reason : null,
       };
       const next = storedNoteSchema.parse({ ...note, revisions: [...note.revisions, revision] });
+      if (!consistent(next)) throw new DamagedRecord();
       if (this.unsafe(next))
         return fail('E-POLICY', 'Retira los posibles secretos antes de guardar la nota.', correlation);
+      if (note.procedure && action === 'approve') {
+        if (!activate || !(await activate(view(structuredClone(note), today))))
+          return fail('E-POLICY', 'No se confirmó la activación del procedimiento.', correlation);
+        const currentNotes = await this.load(projectId, false);
+        if (
+          JSON.stringify(currentNotes.notes) !== JSON.stringify(notes) ||
+          today !== new Date(this.time.now()).toISOString().slice(0, 10)
+        )
+          return conflict();
+      }
       await this.settings.setForProject(
         projectId,
         KEY,

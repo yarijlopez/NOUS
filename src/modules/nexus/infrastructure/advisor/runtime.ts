@@ -1,4 +1,5 @@
 import type {
+  AdvisorCheck,
   AdvisorFrame,
   AdvisorReply,
   AdvisorResult,
@@ -11,7 +12,7 @@ import { capture, withCli, cancelled, Failure, requirePolicy } from './transport
 import { codexArgs, CodexProtocol, isolateSkills } from './codex';
 import { askClaude, checkClaude, claudeArgs, claudeAuth, claudeAuthenticated, claudeQuota } from './claude';
 import { usageBlock } from './included-usage';
-import { verifyEvidence, type EvidenceState } from './evidence';
+import { revision, verifyEvidence, type EvidenceState } from './evidence';
 import { openLogin } from './login';
 
 type Invocation = Exclude<AdvisorFrame, { type: 'cancel' }>;
@@ -97,7 +98,15 @@ export async function runAdvisor(
     )?.[1];
     requirePolicy(version);
     status.version = version;
-    const evidence = await services.evidence(profile, version);
+    let currentCheck: AdvisorCheck | undefined;
+    const evidence = await services.evidence(profile, version, (id) => {
+      currentCheck = id;
+    });
+    status.audit = {
+      revision,
+      result: evidence,
+      ...(evidence === 'case' && currentCheck ? { failed: currentCheck } : {}),
+    };
     const allowed = evidence === 'verified';
     const pending =
       evidenceInfo[evidence] +
@@ -151,6 +160,11 @@ export async function runAdvisor(
     return AdvisorResultSchema.parse(result);
   } catch (error) {
     const problem = error instanceof Failure ? error : new Failure('E-PROVIDER');
+    // Un acta válida no compensa un fallo posterior de configuración efectiva.
+    if (status.isolation === 'verificado' && problem.code === 'E-CONFIG') {
+      status.isolation = 'desconocido';
+      delete status.audit;
+    }
     if (request.type === 'ask')
       return { v: 1, type: 'ask', data: { ok: false, code: problem.code, message: problem.message } };
     return {

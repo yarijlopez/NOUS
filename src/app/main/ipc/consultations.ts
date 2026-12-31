@@ -2,12 +2,14 @@ import { join } from 'node:path';
 import { webContents } from 'electron';
 import { z } from 'zod';
 import { loadHistory, openJournal } from '../services/consultation-journal';
+import { closeInterrupted, recoverConsultations } from '../services/consultation-recovery';
 import { runConsultation } from '../../../modules/core/public';
 import type { SecretDetector, SensitiveAction } from '../../../modules/sentinel/public';
 import { AdvisorStatusSchema, AdvisorTargetSchema } from '../../../shared/contracts/advisor/v1';
 import { IpcChannel } from '../../../shared/contracts/ipc/channels';
 import {
   draftSchema,
+  closeInterruptedSchema,
   previewSchema,
   historySchema,
   replySchema,
@@ -78,11 +80,13 @@ export function registerConsultations(
     fail('E-CONFLICT', 'El proyecto activo cambió o ya hay una consulta en curso.', id);
   // Releer la versión durante las tres fases. Solo el envío mantiene la referencia
   // ocupada, nunca una vista previa o un diálogo nativo que puede quedar abierto.
-  const contextFor = ({ projectId, note }: Draft, correlationId: string) =>
+  const contextFor = ({ projectId, note }: Draft, correlationId: string, starting = false) =>
     gate.run(async () => {
       const core = await active(projectId);
       if (!core) return conflict(correlationId);
       const store = core.memory.settings;
+      // El envío ya reservó su lugar en running, pero aún no ha abierto el diario.
+      if (starting || !running.has(projectId)) await recoverConsultations(store, projectId);
       const result = await new ProjectNotesService(store, detector).forConsultation(
         projectId,
         note,
@@ -101,6 +105,7 @@ export function registerConsultations(
       gate.run(async () => {
         const c = await active(projectId);
         if (!c) return conflict(correlationId);
+        if (!running.has(projectId)) await recoverConsultations(c.memory.settings, projectId);
         return ok(await loadBudget(c.memory.settings, projectId));
       }),
   });
@@ -133,6 +138,7 @@ export function registerConsultations(
         if (!permission.ok) return permission;
         const core = await active(projectId);
         if (!core || running.has(projectId)) return conflict(correlationId);
+        await recoverConsultations(core.memory.settings, projectId);
         const before = await loadBudget(core.memory.settings, projectId);
         if (before.date !== input.date || before.revision !== input.revision)
           return fail('E-CONFLICT', 'Cambió el consumo. Actualiza el presupuesto.', correlationId);
@@ -170,7 +176,34 @@ export function registerConsultations(
       gate.run(async () => {
         const c = await active(projectId);
         if (!c) return conflict(correlationId);
-        return ok(await loadHistory(c.memory.settings, projectId));
+        const store = c.memory.settings;
+        return ok(
+          running.has(projectId)
+            ? await loadHistory(store, projectId)
+            : (await recoverConsultations(store, projectId)).history,
+        );
+      }),
+  });
+  gateway.register({
+    channel: IpcChannel.consultCloseInterrupted,
+    kind: 'orden',
+    input: closeInterruptedSchema,
+    output: z.boolean(),
+    maxPerSecond: 4,
+    handle: ({ projectId, id }, { correlationId }) =>
+      gate.run(async () => {
+        const c = await active(projectId);
+        if (!c || closing || running.has(projectId)) return conflict(correlationId);
+        const changed = await closeInterrupted(c.memory.settings, projectId, id);
+        if (changed)
+          await rt.audit({
+            actor: 'usuaria',
+            action: 'consulta.interrupcion.cerrada',
+            objectKind: 'consulta',
+            objectRef: id,
+            details: { projectId },
+          });
+        return ok(changed);
       }),
   });
   gateway.register({
@@ -254,7 +287,7 @@ export function registerConsultations(
       const owner = webContents.fromId(origin.webContentsId);
       const releaseWindow = bindAdvisorWindow(owner, controller);
       try {
-        const context = await contextFor(p, correlationId);
+        const context = await contextFor(p, correlationId, true);
         if (!context.ok) return context;
         const { store, ledger, note } = context.value;
         if (
@@ -279,6 +312,8 @@ export function registerConsultations(
             correlationId,
           );
         const journal = await openJournal(store, ledger, p, (req, signal) => host.ask(req, signal));
+        if (!(await journal.begin()))
+          return fail('E-BUDGET', 'Cambió el día. Prepara otra vista previa.', correlationId);
         let warned = false;
         const result = await runConsultation(
           {
@@ -305,7 +340,7 @@ export function registerConsultations(
           },
           controller.signal,
         );
-        const entry = await journal.finish(result);
+        const entry = await journal.finish(result, 'advisor');
         if (!entry)
           return fail(
             'E-DB',

@@ -131,6 +131,7 @@ function ActiveProject() {
           <div className="mt-2">
             <GitSummary key={project.id} projectId={project.id} />
           </div>
+          <RecoveryNotice key={project.id} projectId={project.id} />
           <ProjectQuery />
         </div>
       ) : (
@@ -146,6 +147,43 @@ function ActiveProject() {
         </EmptyState>
       )}
     </Panel>
+  );
+}
+
+function RecoveryNotice({ projectId }: { projectId: string }) {
+  const [pending, report] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void window.nous.consult
+      .history(projectId)
+      .then((result) => {
+        if (active && result.ok)
+          report(
+            result.value.some(({ lifecycle }) => lifecycle?.state === 'interrumpida' && !lifecycle.closedAt),
+          );
+      })
+      .catch(() => {
+        // El historial presenta el error y permite volver a consultar.
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+  if (!pending) return null;
+  return (
+    <div
+      className="mt-3 flex flex-wrap items-center gap-2 rounded-control border border-line bg-sub px-3 py-2 text-sm"
+      role="status"
+    >
+      <span>{t('turno.avisoRecuperacion')}</span>
+      <button
+        type="button"
+        className="min-h-7 font-semibold text-accent-ink"
+        onClick={() => actions.setView('historial')}
+      >
+        {t('turno.abrirHistorial')}
+      </button>
+    </div>
   );
 }
 

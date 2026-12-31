@@ -62,6 +62,7 @@ import {
 import { registerConsultations } from './consultations';
 import { registerTerminal } from './terminal';
 import { registerPatchCopies } from './patch-copy';
+import { registerLearning, approveProcedure } from './project-learning';
 import { ProjectGate } from '../services/project-gate';
 import type { IpcGateway } from './gateway';
 
@@ -101,7 +102,8 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
 
   const patches = new PatchReviewService(detector);
   const base = new PatchBase(detector);
-  registerPatchCopies(gateway, rt, exclusive, detector, base, patches);
+  registerPatchCopies(gateway, rt, exclusive, detector, base, patches, hasWork);
+  registerLearning(gateway, rt, exclusive, detector, advisor.busy);
   const prompt = createNativeConfirmationPrompt();
   gateway.register({
     channel: IpcChannel.patchPreview,
@@ -228,7 +230,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
     input: noteCommandSchema,
     output: noteSchema,
     maxPerSecond: 3,
-    handle: (input, { correlationId }) =>
+    handle: (input, { correlationId, origin }) =>
       exclusive(correlationId, async (c) => {
         if ((await c.preferences.activeProject()) !== input.projectId)
           return fail('E-VALIDATION', 'Selecciona el proyecto para actualizar su memoria.', correlationId);
@@ -241,6 +243,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
         const result = await new ProjectNotesService(c.memory.settings, detector).change(
           input,
           correlationId,
+          (note) => approveProcedure(rt, c, { origin, correlationId }, note),
         );
         if (result.ok)
           await rt.audit({

@@ -2,8 +2,8 @@
 export const patchReviewText = {
   title: 'Revisar cambios',
   close: 'Cerrar revisión',
-  scope: 'Proyecto de solo lectura',
-  intro: 'Elige qué bloques quieres copiar. Para aplicarlos en otra carpeta, verifica Git y la copia local.',
+  scope: 'Escritura con aprobación',
+  intro: 'Elige bloques del parche. Para guardarlos o aplicarlos al proyecto, verifica Git y la copia local.',
   source: 'Diff unificado',
   paste: 'Pega un diff unificado o una respuesta con un único bloque de código marcado como diff o patch.',
   hint: 'Solo cambios de texto en archivos existentes. Evita datos privados.',
@@ -43,11 +43,27 @@ export const patchReviewText = {
   finalHint: 'La numeración refleja los bloques elegidos. Revisa el resultado antes de usarlo fuera de NOUS.',
   copy: 'Copiar selección',
   applyCopy: 'Aplicar a una copia',
+  applyProject: 'Aplicar al proyecto',
+  applyHint:
+    'Primero guarda un respaldo fuera del proyecto. Solo la segunda confirmación permite reemplazar archivos. Guarda tu trabajo y cierra las terminales antes de continuar.',
+  keptBackup: 'Conservaste el respaldo. No se autorizó la escritura en el proyecto.',
+  applicationTitle: 'Proyecto · Última comprobación',
+  application: {
+    registrada: 'Aplicación pendiente de comprobar',
+    previa: 'Sin aplicar',
+    aplicada: 'Cambios aplicados',
+    parcial: 'Aplicación parcial',
+    conflicto: 'Conflicto o archivo inaccesible',
+  },
+  applicationHelp:
+    'Comprueba de nuevo la copia y el proyecto. Si hay diferencias, compara cada archivo con su versión anterior y posterior antes de resolverlo manualmente. No se repetirá la operación.',
+  applicationDone:
+    'Los cambios están en tu copia de trabajo. Revísalos con git diff antes de preparar un commit.',
   copyHint:
     'Guarda el parche y las versiones completas antes y después en una carpeta nueva. El proyecto queda intacto.',
   copyCheck: 'Comprobar copia',
   copyCheckHint:
-    'Elige la carpeta NOUS de una copia o el destino donde guardaste la última. Solo se leerán los archivos registrados.',
+    'Elige la carpeta NOUS de una copia o el destino donde guardaste la última. Si hubo una aplicación, podrás comprobar también el proyecto.',
   copyTitle: 'Último estado registrado',
   copyResult: 'Resultado',
   copyError: 'No se pudo consultar el registro de copias. Vuelve a abrir la revisión.',

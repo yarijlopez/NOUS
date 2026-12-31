@@ -16,7 +16,7 @@ Una vez iniciada la comparación, se puede cancelar un participante o toda la co
 
 Cada columna muestra duración local y tokens del participante. El tiempo incluye la reserva y el registro. La selección inicial es «Ninguna». Solo la respuesta seleccionada permite abrir la revisión de su parche. La elección desaparece al cerrar la vista. Revisar un parche no escribe en el proyecto.
 
-La prueba de componente `tests/e2e/compare.spec.ts` usa respuestas simuladas en Electron, con ratón, teclado y vistas clara, oscura y compacta. La prueba de integración en PostgreSQL comprueba el historial de los seis modos con participantes simulados. RF-MODE-005 sigue abierto hasta comprobar ambos proveedores reales, verificar las propuestas, registrar la elección y completar el flujo de aprobación y aplicación.
+La prueba de componente `tests/e2e/compare.spec.ts` usa respuestas simuladas en Electron, con ratón, teclado y vistas clara, oscura y compacta. La prueba de integración en PostgreSQL comprueba el historial de los seis modos con participantes simulados. [Ambos proveedores reales](../poc/Programacion-y-aislamiento.md) respondieron en el laboratorio. RF-MODE-005 sigue abierto hasta verificar las propuestas, registrar la elección y recorrer el flujo completo desde la interfaz con proveedores acreditados.
 
 ## Consumo por proyecto
 
@@ -78,7 +78,7 @@ La opción comprueba los patrones locales de `.gitignore` y `.git/info/exclude`,
 
 Al preparar la selección, el proceso principal vuelve a comprobar la copia y compara la huella de los bytes locales. Incluso un cambio de finales de línea posterior al cotejo invalida la referencia. El proceso de interfaz recibe únicamente el identificador, el commit y el alcance del permiso. El texto local no se envía a agentes. La revisión de metadatos antes y después de la lectura no bloquea ediciones simultáneas ni garantiza una instantánea atómica en un repositorio manipulado. Al aceptar la lectura local, NOUS comprueba antes y después que el índice de las rutas seleccionadas coincide con HEAD, sin entradas en conflicto, omitidas ni marcadas para ignorar cambios. La revisión se interrumpe si se detectan bloqueos, una fusión, un rebase u otras operaciones Git en curso. La comparación exclusiva con HEAD no solicita leer el índice.
 
-Las pruebas de `working-copy.test.ts`, `patch-base.test.ts` y `tests/e2e/patch-base.spec.ts` cubren cancelación, exclusiones, enlaces, cambios fuera del bloque, revocación de la referencia y conservación de los archivos locales en un proyecto sintético. El alcance de RF-PROJ-010 y RF-PROJ-014 sigue siendo parcial. El flujo de [copias externas](./Copias-de-cambios.md) dispone de autorización vinculada, registro y comprobación propia. La escritura directa en el proyecto requiere todavía sus propios artefactos, diario, verificación y reconciliación.
+Las pruebas de `working-copy.test.ts`, `patch-base.test.ts` y `tests/e2e/patch-base.spec.ts` cubren cancelación, exclusiones, enlaces, cambios fuera del bloque, revocación de la referencia y conservación de los archivos locales en un proyecto sintético. El alcance de RF-PROJ-010 y RF-PROJ-014 sigue siendo parcial. El flujo de [copias externas](./Copias-de-cambios.md) dispone de autorización vinculada, registro y comprobación propia. La [escritura en el proyecto](./Aplicacion-de-cambios.md) requiere una segunda autorización y permite revisar el estado de cada archivo. La resolución de conflictos es manual.
 
 ## Memoria
 

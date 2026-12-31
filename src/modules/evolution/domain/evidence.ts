@@ -33,6 +33,7 @@ const step = z.strictObject({
   id,
   runId: id,
   agentId: id,
+  participant: z.enum(['codex', 'claude-code']).optional(),
   ordinal: z.int().nonnegative(),
   state: z.literal('completado'),
   kind: z.enum([
@@ -80,6 +81,7 @@ export function verifiedRun(projectId: string, row: unknown, now: number): RunEv
     approval.projectId !== projectId ||
     approval.runId !== run.id ||
     approval.id !== run.resultApprovalId ||
+    approval.resolvedAt < run.endedAt ||
     run.verifiedAt < run.endedAt ||
     run.verifiedAt < approval.resolvedAt ||
     !Number.isFinite(now) ||

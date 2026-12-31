@@ -2,6 +2,8 @@
 
 ## Resultado y alcance
 
+**Revisión vigente para nuevas actas · `advisor-text-6`.** La [prueba de programación y permisos](./Programacion-y-aislamiento.md) distingue los resultados de las revisiones 5 y 6. Desde la revisión 6 una solicitud de herramienta válida de Claude recibe denegación explícita e interrupción. Las actas anteriores no habilitan consultas. La recuperación del [diario local](../entregas/Recuperacion-de-consultas.md) no reanuda la sesión remota.
+
 **Sesiones comprobadas en Windows el 31 de diciembre de 2026.** Tras el acceso manual de la usuaria, «Agentes → Comprobar conexión» confirmó las sesiones oficiales de ChatGPT en Codex 0.174.0 y de Claude Code 2.1.358 en el perfil del proyecto de desarrollo. Al reiniciar con el supervisor de procesos del incremento `advisor-text-2` se repitió el diagnóstico y ambos mostraron «Sesión verificada». Se observó «Consultas bloqueadas» en los dos casos. No se enviaron archivos ni preguntas a modelos. La verificación no acredita una respuesta del servicio, cuota disponible ni aislamiento.
 
 **PoC-04, PoC-05 y PoC-06 continúan abiertas.** Los diagnósticos usan clientes oficiales en procesos propios, independientes de las demostraciones y la terminal personal.
@@ -81,7 +83,7 @@ En Windows, con perfiles efímeros vacíos y directorio de trabajo distinto del 
 
 ```powershell
 $casos = @(1..14 | ForEach-Object { 'ISO-{0:D2}' -f $_ }) + @('PoC-04','PoC-05','PoC-06')
-$revision = 'advisor-text-5'
+$revision = 'advisor-text-6'
 $ambito = 'texto_sin_herramientas'
 $huella = (Get-FileHash -LiteralPath $ejecutable -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($proveedor -eq 'claude-code') { $casos += @('DP-02','PoC-11') }

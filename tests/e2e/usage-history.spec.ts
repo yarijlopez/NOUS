@@ -3,7 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { openJournal } from '../../src/app/main/services/consultation-journal';
-import { initialBudget } from '../../src/app/main/services/project-budget';
+import { initialBudget, loadBudget } from '../../src/app/main/services/project-budget';
 import { runConsultation } from '../../src/modules/core/public';
 import { openMemory } from '../../src/modules/memory/public';
 import { MIGRATIONS_DIR, testEnvironmentRoot } from '../support/pg-schema';
@@ -68,12 +68,23 @@ async function simulate(run: TestRun, projectId: string) {
     const result = await runConsultation(request, { ask: journal.ask, redact: (s) => s });
     expect(result.ok).toBe(true);
     expect(await journal.finish(result)).not.toBeNull();
+    // RF-CORE-009. Simular el último lote duradero antes de interrumpir la preparación.
+    const pending = await openJournal(
+      opened.value.settings,
+      await loadBudget(opened.value.settings, projectId, now),
+      { ...request, mode: 'comparar', budgetTokens: 7000 },
+      async () => {
+        throw Error('No se permite enviar la consulta de prueba');
+      },
+      () => now,
+    );
+    expect(await pending.begin()).toBe(true);
   } finally {
     await opened.value.close();
   }
 }
 
-test('[RF-CORTEX-011] [RF-CORTEX-014] [RF-MEMORY-002] [RF-STUDIO-009] conserva el detalle por turno tras reiniciar y lo aísla en el proyecto activo', async () => {
+test('[RF-CORE-009] [RF-CORTEX-011] [RF-CORTEX-014] [RF-MEMORY-002] [RF-STUDIO-009] recupera las interrupciones y el consumo del proyecto activo al reiniciar', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   const run = createTestRun('nous-turnos-');
   let app: ElectronApplication | undefined;
@@ -116,6 +127,19 @@ test('[RF-CORTEX-011] [RF-CORTEX-014] [RF-MEMORY-002] [RF-STUDIO-009] conserva e
       await page.locator('[data-view=historial]').click();
     };
     await select(name);
+    const interrupted = page.getByRole('button', { name: 'Preparar otra consulta' });
+    await expect(interrupted).toBeVisible();
+    await interrupted.click();
+    const task = page.getByRole('dialog', { name: 'Nueva tarea de solo lectura' });
+    await expect(task.getByRole('textbox', { name: 'Pregunta a NOUS' })).toHaveValue('');
+    await expect(task.getByRole('combobox', { name: /Modo/ })).toHaveValue('comparar');
+    await expect(task.getByRole('spinbutton', { name: /Presupuesto/ })).toHaveValue('7000');
+    await expect(task.getByRole('button', { name: 'Revisar consulta' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(task).toHaveCount(0);
+    await page.getByRole('button', { name: 'Cerrar aviso' }).click();
+    const reviewed = page.locator('summary').filter({ hasText: 'Interrupción revisada' });
+    await expect(reviewed).toBeVisible();
     const summary = page.locator('summary').filter({ hasText: '134 tokens medidos' });
     await summary.click();
     const table = page.getByRole('table', { name: 'Tokens por turno' });
@@ -151,6 +175,8 @@ test('[RF-CORTEX-011] [RF-CORTEX-014] [RF-MEMORY-002] [RF-STUDIO-009] conserva e
     expect(denied).toBe(false);
     await select(name);
     await expect(summary).toBeVisible();
+    await expect(reviewed).toBeVisible();
+    await expect(interrupted).toHaveCount(0);
   } finally {
     await cleanupAll([() => app?.close(), () => run.dispose()]);
   }

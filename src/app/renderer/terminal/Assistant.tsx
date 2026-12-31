@@ -11,6 +11,7 @@ import type {
 } from '../../../shared/contracts/ipc/consultations';
 import { t } from '../i18n/es';
 import type { NoteRef } from '../../../shared/contracts/ipc/notes';
+import type { TaskPreset } from '../shell/TaskContext';
 import { TaskNotePicker } from '../views/TaskNotePicker';
 import { Glyph } from './Glyph';
 import { Nucleo } from './Inicio';
@@ -34,7 +35,7 @@ interface Props {
   attachment: { text: string } | undefined;
   setAttachment: (value: { text: string } | undefined) => void;
   sending: (value: boolean) => void;
-  task?: { name: string };
+  task?: { name: string; preset?: TaskPreset | undefined };
   reviewPatch: (text: string) => void;
   selection: () => string;
 }
@@ -66,12 +67,13 @@ export function Assistant({
   reviewPatch,
   task,
 }: Props) {
-  const [provider, setProvider] = useState<AdvisorProvider>('codex');
-  const [mode, setMode] = useState<Draft['mode']>('manual');
+  const preset = task?.preset?.projectId === projectId ? task.preset : undefined;
+  const [provider, setProvider] = useState<AdvisorProvider>(preset?.provider ?? 'codex');
+  const [mode, setMode] = useState<Draft['mode']>(preset?.mode ?? 'manual');
   const [question, ask] = useState('');
   const [note, chooseNote] = useState<NoteRef>();
   const attached = !!attachment;
-  const [budget, setBudget] = useState(16000);
+  const [budget, setBudget] = useState(preset?.budgetTokens ?? 16000);
   const [preview, review] = useState<Preview>();
   const [statuses, setStatuses] = useState<AdvisorStatus[]>([]);
   const [refreshing, setRefreshing] = useState(false);
@@ -289,7 +291,7 @@ export function Assistant({
             {task && (
               <div className="intro">
                 <strong>{t('tarea.contexto', { nombre: task.name })}</strong>
-                {t('tarea.entrada')}
+                {preset ? t('turno.nuevaPregunta') : t('tarea.entrada')}
               </div>
             )}
             {(task || question) && (

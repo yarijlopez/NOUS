@@ -21,7 +21,13 @@ const labels: Record<Step['kind'], string> = {
 export function procedure(run: RunEvidence) {
   return {
     title: tasks[run.taskType] + ' · Procedimiento observado',
-    body: run.steps.map((s, index) => String(index + 1) + '. ' + labels[s.kind] + '.').join('\n'),
+    body: run.steps
+      .map((s, index) => {
+        const participant =
+          s.participant === undefined ? '' : s.participant === 'codex' ? 'Codex · ' : 'Claude Code · ';
+        return String(index + 1) + '. ' + participant + labels[s.kind] + '.';
+      })
+      .join('\n'),
     source: {
       projectId: run.projectId,
       runId: run.id,

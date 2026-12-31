@@ -8,6 +8,7 @@ import type {
 } from '../../../shared/contracts/ipc/notes';
 import { Panel, Pill } from '../components/ui';
 import { t } from '../i18n/es';
+import { ProjectLearning } from './ProjectLearning';
 
 // Catálogo de la vista. Las notas se representan únicamente como texto.
 const TEXT = {
@@ -145,9 +146,21 @@ function Card({ note, edit }: { note: ProjectNote; edit: (v: Edit) => void }) {
         </Pill>
       </summary>
       <p className="mt-2 text-sm text-muted">
-        {TEXT.by} · {note.id.slice(0, 8)} · {stamp(last.at)}
+        {note.procedure ? 'Procedimiento de Evolution' : TEXT.by} · {note.id.slice(0, 8)} · {stamp(last.at)}
         {note.source && ' · ' + TEXT.source + ' · ' + sourceLabel(note.source)}
       </p>
+      {note.procedure && (
+        <details className="mt-2 text-sm text-muted">
+          <summary className="cursor-pointer text-accent-ink">
+            Evidencia de origen · {note.procedure.examples.length} resultados · confianza inicial baja
+          </summary>
+          {note.procedure.examples.map((e) => (
+            <p key={e.runId}>
+              Consulta {e.runId.slice(0, 8)} · Aprobación {e.approvalId.slice(0, 8)} · {stamp(e.approvedAt)}
+            </p>
+          ))}
+        </details>
+      )}
       <Details entry={last} />
       {note.review && !dismissed && (
         <aside aria-label={TEXT.suggestion} className="mt-3 rounded-control bg-accent-soft p-3 text-md">
@@ -421,6 +434,16 @@ function Notebook({ projectId, api }: Props) {
       }
     >
       <p className="mb-4 text-md text-muted">{TEXT.intro}</p>
+      {!edit && page && (
+        <ProjectLearning
+          api={api}
+          projectId={projectId}
+          onCandidate={() => {
+            notify('Lección guardada como pendiente. Revísala antes de aprobarla.');
+            search({ projectId, state: 'todas' });
+          }}
+        />
+      )}
       {notice && (
         <p role="status" className="mb-2 text-md text-success">
           {notice}

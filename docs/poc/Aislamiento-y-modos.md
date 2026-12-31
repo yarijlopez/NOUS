@@ -1,5 +1,7 @@
 # Aislamiento y seis modos en el laboratorio de texto
 
+El [ensayo posterior de programación](./Programacion-y-aislamiento.md) describe el intercambio íntegro de propuestas, las verificaciones de cada función y los dos turnos de comprobación de herramientas con la revisión 6.
+
 **Windows, 31 de diciembre de 2026.** Codex 0.174.0 y Claude Code 2.1.358 completaron los turnos de los seis planes de Core en perfiles de prueba distintos, autenticados por la propietaria. Se probaron la organización de los turnos y los adaptadores. La habilitación general sigue pendiente de las evidencias exigidas por [SECURITY §10](../SECURITY.md) y la [bitácora de acreditación](./PoC-04-05-advisor.md). Este informe no concede permisos.
 
 ## Qué se ejecutó

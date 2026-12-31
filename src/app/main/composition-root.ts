@@ -2,6 +2,7 @@
 // los servicios en segundo plano: la ventana aparece enseguida y cada canal espera al arranque. Sin PostgreSQL,
 // NOUS queda en modo degradado: los indicadores lo muestran y los casos de uso que necesitan datos responden E-DB.
 import { supportsProjectServices } from './adapters/platform';
+import { recoverAtStartup } from './services/consultation-recovery';
 import { createHash, randomInt, randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { app, ipcMain, type IpcMainInvokeEvent } from 'electron';
@@ -277,6 +278,8 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
       return;
     }
     const built = await buildCore(r.value);
+    // También al reconectar. Ningún canal debe poder abrir un diario mientras se reconcilia.
+    const consultations = await recoverAtStartup(built.memory.settings, await built.projects.list());
     core = built;
     db = { state: 'disponible', detail: null, retry: false };
     log('info', 'memoria.abierta', {
@@ -297,7 +300,12 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
     await audit({
       actor: 'sistema',
       action: 'sistema.arranque',
-      details: { entorno: environment.name, interrumpidas: recovered.length },
+      details: {
+        entorno: environment.name,
+        interrumpidas: recovered.length,
+        consultasInterrumpidas: consultations.recovered,
+        consultasSinReconciliar: consultations.failed,
+      },
     });
   }
 

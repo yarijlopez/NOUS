@@ -39,7 +39,7 @@ function total(a: number | null, b: number | null): number | null {
   return a !== null && b !== null && Number.isSafeInteger(a + b) ? a + b : null;
 }
 
-function combinedUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
+export function combinedUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
   const left = a.breakdown,
     right = b.breakdown;
   return normalizeUsage({

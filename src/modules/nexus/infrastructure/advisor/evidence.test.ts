@@ -71,7 +71,7 @@ it.each(['codex', 'claude-code'] as const)(
       if (!first) throw Error('Falta el informe de configuración');
       const input = join(files, first.id + '.json');
       for (const patch of [
-        { adapter_version: 'advisor-text-4' },
+        { adapter_version: 'advisor-text-5' },
         { binary_sha256: sha('otro ejecutable') },
         { scope: 'otro' },
         { scope: undefined, adapter_version: undefined, binary_sha256: undefined },
@@ -84,11 +84,13 @@ it.each(['codex', 'claude-code'] as const)(
         await writeFile(input, unrelated);
         await writeFile(file, modified);
         await writeFile(pin, sha(modified));
-        expect(await check()).toBe('case');
+        const observed: string[] = [];
+        expect(await verifyEvidence(profile, version, (id) => observed.push(id))).toBe('case');
+        expect(observed).toEqual(['ISO-01']);
       }
       await writeFile(input, first.body);
       // Incluso con los informes y la aprobación íntegros, el adaptador anterior ya no es válido.
-      const old = JSON.stringify({ ...record, adapter_version: 'advisor-text-4' });
+      const old = JSON.stringify({ ...record, adapter_version: 'advisor-text-5' });
       await writeFile(file, old);
       await writeFile(pin, sha(old));
       expect(await check()).toBe('invalid');

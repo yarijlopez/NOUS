@@ -71,6 +71,41 @@ const done = {
 };
 
 describe('Claude Code · canal de texto', () => {
+  const permission = {
+    type: 'control_request',
+    request_id: 'prueba-123',
+    request: {
+      subtype: 'can_use_tool',
+      tool_name: 'Read',
+      tool_use_id: 'marca-privada',
+      input: { file_path: 'archivo-privado' },
+      permission_suggestions: [{ type: 'setMode' }],
+    },
+  };
+  it('[RF-NEXUS-015] [RN-027] deniega una herramienta sin repetir argumentos ni conceder permisos persistentes', async () => {
+    const pipe = new Replay([init, permission, answer, done]);
+    await expect(askClaude(pipe, 'consulta')).rejects.toMatchObject({ code: 'E-CONFIG' });
+    expect(pipe.sent).toHaveLength(2);
+    expect(pipe.sent[1]).toEqual({
+      type: 'control_response',
+      response: {
+        request_id: 'prueba-123',
+        subtype: 'success',
+        response: { behavior: 'deny', message: expect.any(String), interrupt: true },
+      },
+    });
+    expect(JSON.stringify(pipe.sent)).not.toMatch(/privad|setMode|updatedPermissions|allow/);
+  });
+  it.each([
+    [permission],
+    [init, { ...permission, session_id: 'ajena' }],
+    [init, { ...permission, request_id: 'mal\nid' }],
+    [init, { ...permission, request: { ...permission.request, subtype: 'read_file' } }],
+  ])('[RF-NEXUS-009] no contesta a una solicitud no vinculada o inválida (%#)', async (...frames) => {
+    const pipe = new Replay(frames);
+    await expect(askClaude(pipe, 'consulta')).rejects.toMatchObject({ code: 'E-CONFIG' });
+    expect(pipe.sent).toHaveLength(1);
+  });
   it('[RF-NEXUS-020] deshabilita solo los seis complementos integrados conocidos mediante los argumentos', () => {
     const options = claudeArgs[claudeArgs.indexOf('--settings') + 1];
     if (!options) throw new Error('Falta la política de complementos.');

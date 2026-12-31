@@ -1,5 +1,6 @@
 // IPC v1. Apuntes personales del proyecto, sin facultades de ejecución, promoción ni envío.
 import { z } from 'zod';
+import { procedureTrace, type LearningPage, type LearningCommand } from './learning';
 import type { Result } from '../../kernel/result';
 
 export const NOTES_LIMIT = 50;
@@ -61,7 +62,7 @@ export const noteCommandSchema = z.discriminatedUnion('action', [
 const revision = z.strictObject({
   version,
   at: z.iso.datetime(),
-  by: z.literal('usuaria'),
+  by: z.enum(['usuaria', 'evolution']),
   action,
   reason: reason.nullable(),
   // Opcional por compatibilidad con las revisiones anteriores a la restauración.
@@ -76,6 +77,7 @@ export const storedNoteSchema = project.extend({
   id: z.uuid(),
   kind,
   source: sourceSchema.nullable(),
+  procedure: procedureTrace.optional(),
   revisions: z.array(revision).min(1).max(NOTES_VERSIONS),
 });
 export const noteSchema = storedNoteSchema.extend({
@@ -102,6 +104,7 @@ export type ProjectNote = z.infer<typeof noteSchema>;
 export type NotesQuery = z.infer<typeof notesQuerySchema>;
 export type NotesPage = z.infer<typeof notesPageSchema>;
 export interface NotesApi {
+  learning(input: LearningCommand): Promise<Result<LearningPage>>;
   choices(projectId: string): Promise<Result<NoteChoice[]>>;
   list(input: NotesQuery): Promise<Result<NotesPage>>;
   change(input: NoteCommand): Promise<Result<ProjectNote>>;

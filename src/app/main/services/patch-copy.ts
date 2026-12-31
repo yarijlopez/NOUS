@@ -12,14 +12,24 @@ import {
 import {
   patchCopyLast,
   patchCopyManifest,
+  applicationState,
+  type ApplicationState,
   type PatchCopyInput,
   type PatchCopyManifest,
   type PatchCopyReceipt,
 } from '../../../shared/contracts/ipc/patch-review';
+import { canonicalJson } from '../../../shared/kernel/canonical-json';
 import { fail, ok, type Result } from '../../../shared/kernel/result';
 import type { PatchBase, PatchSource, Snapshot } from './patch-base';
 import type { PatchReviewService } from './patch-review';
 import { digestCopy, inspectCopy, writeCopy, type CopyTarget, type CopyPlan } from './patch-copy-files';
+import {
+  classifyApplication,
+  projectIdentity,
+  writeSelection,
+  type ApplicationTarget,
+  type ProjectTarget,
+} from './patch-apply-files';
 
 type Project = { id: string; path: string; name: string };
 type Context = {
@@ -47,7 +57,7 @@ export async function planCopy(
   const request = { projectId: input.projectId, text: input.text, verifyHead: true, verifyWorktree: true };
   const parsed = review.preview(request, correlationId);
   if (!parsed.ok) return parsed;
-  const selected = review.exportSelection(input, correlationId);
+  const selected = review.exportSelection(requestSelection(input), correlationId);
   if (!selected.ok) return selected;
   let verified: Snapshot | undefined;
   const check = await base.check(
@@ -103,6 +113,9 @@ export async function planCopy(
 }
 
 const KEY = 'studio.ultima_copia.v1';
+function requestSelection({ projectId, reference, selected, text }: PatchCopyInput) {
+  return { projectId, reference, selected, text };
+}
 const operationKey = (id: string) => 'studio.copia.v1.' + z.uuid().parse(id);
 const entrySchema = z.strictObject({
   projectId: z.uuid(),
@@ -110,6 +123,13 @@ const entrySchema = z.strictObject({
   manifest: patchCopyManifest,
   count: z.int().min(0).max(18),
   status: patchCopyLast.shape.status,
+  integration: z
+    .strictObject({
+      rootHash: z.string().regex(/^[a-f0-9]{64}$/),
+      identity: z.string().regex(/^[a-f0-9]{64}$/),
+      state: applicationState,
+    })
+    .optional(),
 });
 type Entry = z.infer<typeof entrySchema>;
 type Store = Pick<SettingsRepository, 'getForProject' | 'setProjectBatch'>;
@@ -232,5 +252,99 @@ export class CopyJournal {
       );
     }
     return this.verify(entry, target, correlationId);
+  }
+
+  private async recordState(entry: Entry, state: ApplicationState) {
+    if (!entry.integration) throw Error('No hay autorización registrada.');
+    entry.integration.state = state;
+    await this.save(entry);
+  }
+
+  // Reconciliación de solo lectura. Nunca completar ni restaurar de oficio.
+  async reconcile(entry: Entry, project: ProjectTarget): Promise<ApplicationState> {
+    if (
+      !entry.integration ||
+      digestCopy(project.root) !== entry.integration.rootHash ||
+      !this.authorized() ||
+      (await projectIdentity(project)) !== entry.integration.identity
+    )
+      throw Error('No se ha confirmado el proyecto.');
+    const state = await classifyApplication(project, entry.manifest);
+    await this.recordState(entry, state);
+    await this.audit.record({
+      actor: 'sistema',
+      action: 'cambios.estado_comprobado',
+      projectRef: entry.projectId,
+      objectKind: 'copia',
+      objectRef: entry.manifest.id,
+      details: { estado: state.status },
+    });
+    return state;
+  }
+
+  async integrate(
+    projectId: string,
+    project: ApplicationTarget,
+    plan: CopyPlan,
+    target: CopyTarget,
+    authorize: () => boolean,
+    correlationId: string,
+  ): Promise<Result<PatchCopyReceipt>> {
+    const { manifest } = plan;
+    const entry = await this.find(projectId, manifest.id);
+    if (
+      !entry ||
+      entry.integration ||
+      entry.status !== 'verificada' ||
+      entry.identity !== target.identity ||
+      canonicalJson(entry.manifest) !== canonicalJson(manifest) ||
+      !(await project.active()) ||
+      !this.authorized()
+    )
+      return fail(
+        'E-CONFLICT',
+        'La operación ya se inició o cambió el respaldo. Revisa su estado.',
+        correlationId,
+      );
+    if (!authorize()) return fail('E-POLICY', 'No se autorizó la integración.', correlationId);
+    entry.integration = {
+      rootHash: digestCopy(project.root),
+      identity: await projectIdentity(project),
+      state: { status: 'registrada', files: [] },
+    };
+    try {
+      await this.audit.record({
+        actor: 'usuaria',
+        projectRef: projectId,
+        objectKind: 'copia',
+        objectRef: manifest.id,
+        action: 'cambios.aplicacion_aprobada',
+        details: {
+          base: manifest.head,
+          diff: manifest.diff,
+          archivos: manifest.files.length,
+          destino: entry.integration.rootHash,
+        },
+      });
+      await this.save(entry);
+    } catch {
+      return fail('E-DB', 'No se confirmó el registro. El proyecto no se modificó.', correlationId);
+    }
+    try {
+      await writeSelection(project, plan, target, this.authorized, (state) => this.recordState(entry, state));
+    } catch {
+      // Nada se reintenta. La clasificación se obtiene del disco, no del último acuse.
+    }
+    try {
+      const application = await this.reconcile(entry, project);
+      const backup = await this.verify(entry, target, correlationId);
+      return backup.ok ? ok({ ...backup.value, application }) : backup;
+    } catch {
+      return fail(
+        'E-INTEGRITY',
+        'No se pudo confirmar la aplicación. Comprueba la copia y el proyecto antes de continuar.',
+        correlationId,
+      );
+    }
   }
 }

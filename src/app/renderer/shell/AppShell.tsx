@@ -14,7 +14,7 @@ import { Pill, Toast } from '../components/ui';
 import { t, type MessageKey } from '../i18n/es';
 import { actions, clearNotice, useStore } from '../state/store';
 import { useAppliedPreferences, useEffectiveTheme } from './preferences';
-import { TaskContext } from './TaskContext';
+import { RecoveryTaskContext, TaskContext, type TaskPreset } from './TaskContext';
 import { ControlCenter } from '../views/ControlCenter';
 import { Projects } from '../views/Projects';
 
@@ -307,8 +307,11 @@ export function AppShell() {
     (s) => s.terminalProjects?.projects.find((p) => p.id === s.terminalProjects?.activeProjectId) ?? null,
   );
   const activeId = useStore((s) => s.projects?.activeProjectId);
-  const [task, setTask] = useState<string>();
-  const launch = activeId && project?.id === activeId ? () => setTask(activeId) : null;
+  const [task, setTask] = useState<{ id: string; preset?: TaskPreset }>();
+  const launch = activeId && project?.id === activeId ? () => setTask({ id: activeId }) : null;
+  const prepareNew = (preset: TaskPreset) => {
+    if (preset.projectId === activeId && activeId === project?.id) setTask({ id: activeId, preset });
+  };
   const [patch, openPatch] = useState<{ id: string; text: string }>();
   const review = (text: string) => {
     if (activeId && activeId === project?.id) openPatch({ id: activeId, text });
@@ -347,7 +350,9 @@ export function AppShell() {
           <Suspense fallback={<p className="text-md text-muted">{t('cargando')}</p>}>
             <div key={active.id} className="arctic-enter">
               <TaskContext.Provider value={launch}>
-                <Active />
+                <RecoveryTaskContext.Provider value={launch ? prepareNew : null}>
+                  <Active />
+                </RecoveryTaskContext.Provider>
               </TaskContext.Provider>
             </div>
           </Suspense>
@@ -358,12 +363,13 @@ export function AppShell() {
           </Suspense>
         )}
       </div>
-      {task && task === activeId && project && project.id === activeId && (
+      {task && task.id === activeId && project && project.id === activeId && (
         <Suspense fallback={null}>
           <NewTask
-            key={task}
+            key={task.id}
             name={project.name}
-            projectId={task}
+            projectId={task.id}
+            preset={task.preset}
             review={review}
             close={() => setTask(undefined)}
           />

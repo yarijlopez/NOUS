@@ -2,7 +2,7 @@
 // Cada intento comparte confirmación de PostgreSQL con su reserva o liquidación.
 import { randomUUID } from 'node:crypto';
 import type { ConsultationDeps, ConsultationResult } from '../../../modules/core/public';
-import { normalizeUsage, UNKNOWN_USAGE } from '../../../modules/cortex/public';
+import { estimateTokens, normalizeUsage, UNKNOWN_USAGE } from '../../../modules/cortex/public';
 import type { SettingsRepository } from '../../../modules/memory/public';
 import {
   historySchema,
@@ -11,6 +11,7 @@ import {
 } from '../../../shared/contracts/ipc/consultations';
 import { budgetSchema, type BudgetState } from '../../../shared/contracts/ipc/project-budget';
 import { budgetKey, reserveTurn, settleTurn } from './project-budget';
+import { historyKey, incomplete } from './consultation-recovery';
 
 type Store = Pick<SettingsRepository, 'getForProject' | 'setProjectBatch'>;
 type Entry = ConsultationHistory[number];
@@ -18,7 +19,6 @@ type Turn = Entry['turns'][number];
 type Reservation = NonNullable<ReturnType<typeof reserveTurn>>;
 type Ask = ConsultationDeps['ask'];
 type Response = Awaited<ReturnType<Ask>>;
-const historyKey = 'studio.consultas.v1';
 export async function loadHistory(store: Pick<Store, 'getForProject'>, projectId: string) {
   const [row] = await store.getForProject(projectId, [historyKey]);
   return historySchema.parse(row?.value ?? []);
@@ -27,7 +27,8 @@ export async function loadHistory(store: Pick<Store, 'getForProject'>, projectId
 export async function openJournal(
   store: Store,
   initial: BudgetState,
-  preview: Pick<Preview, 'projectId' | 'mode' | 'providers' | 'note'>,
+  preview: Pick<Preview, 'projectId' | 'mode' | 'providers' | 'note'> &
+    Partial<Pick<Preview, 'budgetTokens'>>,
   send: Ask,
   clock: () => Date = () => new Date(),
 ) {
@@ -35,11 +36,13 @@ export async function openJournal(
   const projectId = ledger.projectId;
   if (projectId !== preview.projectId) throw new Error('El presupuesto pertenece a otro proyecto.');
   const previous = await loadHistory(store, projectId);
+  if (previous.some(incomplete)) throw new Error('Hay consultas pendientes de recuperación.');
   let entry: Entry = {
     id: randomUUID(),
     ok: false,
     at: clock().toISOString(),
     mode: preview.mode,
+    ...(preview.budgetTokens === undefined ? {} : { budgetTokens: preview.budgetTokens }),
     providers: [...preview.providers],
     ...(preview.note ? { note: { id: preview.note.id, version: preview.note.version } } : {}),
     usage: UNKNOWN_USAGE,
@@ -70,10 +73,13 @@ export async function openJournal(
   }
   // Si se pierde la confirmación de una escritura no se conoce qué versión quedó persistida.
   // Nunca sobrescribir esa versión desde una copia anterior, tampoco al cerrar la consulta.
-  async function persist(candidate: Entry, next: BudgetState) {
+  async function persist(candidate: Entry, next: BudgetState, final = false) {
     if (failed || closed) throw new Error('Registro de consulta cerrado.');
     try {
-      const rows = historySchema.parse([candidate, ...previous.slice(0, 49)]);
+      const rows = historySchema.parse([
+        { ...candidate, lifecycle: { state: final ? 'finalizada' : 'activa' } },
+        ...previous.slice(0, 49),
+      ]);
       const state = budgetSchema.parse(next);
       if (state.projectId !== projectId) throw new Error('Presupuesto ajeno.');
       await store.setProjectBatch(
@@ -91,6 +97,15 @@ export async function openJournal(
       failed = true;
       throw new Error('No se confirmó el registro de la consulta.');
     }
+  }
+  // Antes de preparar el primer turno se persiste solo el plan confirmado, sin contenido.
+  function begin() {
+    return serialize(async () => {
+      if (entry.at.slice(0, 10) !== ledger.date || clock().toISOString().slice(0, 10) !== ledger.date)
+        return false;
+      await persist(entry, ledger);
+      return true;
+    });
   }
   const stop = (code: string, message: string) => ({ ok: false as const, notSent: true, code, message });
   // Cada reserva conserva la referencia privada a su fila. No usamos índices:
@@ -131,6 +146,7 @@ export async function openJournal(
         if (signal?.aborted) return canceled();
         const reserve = reserveTurn(ledger, req.provider, req.prompt, clock());
         if (!reserve) return limited();
+        turn.reservedTokens = reserve.held;
         await persist({ ...entry, turns: [...entry.turns, turn] }, reserve.next);
         if (signal?.aborted || clock().toISOString().slice(0, 10) !== ledger.date) {
           await release(turn, reserve);
@@ -154,7 +170,12 @@ export async function openJournal(
           phase !== 'independiente',
         );
         await persist(
-          update({ ...turn, status: 'confirmado', usage: normalizeUsage(response.usage) }),
+          update({
+            ...turn,
+            status: 'confirmado',
+            usage: normalizeUsage(response.usage),
+            estimatedTokens: start.reserve.input + estimateTokens(response.text),
+          }),
           settled.state,
         );
         warned ||= settled.warning;
@@ -178,7 +199,11 @@ export async function openJournal(
     return operation.finally(() => active.delete(operation));
   };
   async function finish(
-    result: Pick<ConsultationResult, 'ok' | 'estimatedTokens' | 'usage'> & { code?: string },
+    result: Pick<ConsultationResult, 'ok' | 'estimatedTokens' | 'usage'> & {
+      code?: string;
+      steps?: ConsultationResult['steps'];
+    },
+    source?: 'advisor',
   ) {
     if (closing || closed) return null;
     closing = true;
@@ -186,9 +211,41 @@ export async function openJournal(
     if (failed) return null;
     const message = result.ok ? 'Completada' : (result.code ?? 'E-PROVIDER');
     try {
+      // Identidades de participación locales a esta ejecución, independientes del catálogo simulado.
+      // No se guarda texto del resultado ni de la pregunta.
+      const complete =
+        source === 'advisor' &&
+        result.ok &&
+        entry.turns.length > 0 &&
+        result.steps?.length === entry.turns.length &&
+        entry.providers.every((provider) => entry.turns.some((t) => t.provider === provider)) &&
+        entry.turns.every(
+          (turn, i) =>
+            turn.status === 'confirmado' &&
+            turn.phase === result.steps?.[i]?.phase &&
+            turn.provider === result.steps[i]?.provider,
+        );
       await persist(
-        { ...entry, ok: result.ok, estimatedTokens: result.estimatedTokens, usage: result.usage, message },
+        {
+          ...entry,
+          ok: result.ok,
+          estimatedTokens: result.estimatedTokens,
+          usage: result.usage,
+          message,
+          ...(complete
+            ? {
+                learning: {
+                  source,
+                  projectId,
+                  endedAt: clock().toISOString(),
+                  participants: entry.providers.map(() => randomUUID()),
+                  steps: entry.turns.map(() => randomUUID()),
+                },
+              }
+            : {}),
+        },
         ledger,
+        true,
       );
       closed = true;
       return { id: entry.id, message, warned };
@@ -196,5 +253,5 @@ export async function openJournal(
       return null;
     }
   }
-  return { ask, finish };
+  return { begin, ask, finish };
 }

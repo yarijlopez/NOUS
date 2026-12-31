@@ -24,6 +24,7 @@ export function PatchCopies({ projectId, input, visible, setBusy, reset, report 
   const [last, setLast] = useState<PatchCopyLast | null>(null);
   const [result, setResult] = useState<PatchCopyReceipt>();
   const [refresh, reload] = useState(0);
+  const [keptBackup, setKeptBackup] = useState(false);
   const receipt = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let live = true;
@@ -44,6 +45,7 @@ export function PatchCopies({ projectId, input, visible, setBusy, reset, report 
 
   async function run(create: PatchCopyInput | undefined) {
     report('');
+    setKeptBackup(false);
     setResult(undefined);
     setBusy(true);
     try {
@@ -57,6 +59,11 @@ export function PatchCopies({ projectId, input, visible, setBusy, reset, report 
         return;
       }
       if (create) reset();
+      setKeptBackup(
+        Boolean(
+          create?.applyToProject && response.value.status === 'verificada' && !response.value.application,
+        ),
+      );
       setLast(response.value);
       setResult(response.value);
       requestAnimationFrame(() => receipt.current?.focus());
@@ -73,17 +80,26 @@ export function PatchCopies({ projectId, input, visible, setBusy, reset, report 
   return (
     <section className="grid min-w-0 gap-3 border-t border-line pt-3">
       {input && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="flex-1 basis-56 text-md text-muted">{TEXT.copyHint}</p>
-          <button
-            type="button"
-            className={button + ' bg-accent-soft text-accent-ink'}
-            onClick={() => void run(input)}
-          >
-            <Icon name="folder" size={16} />
-            {TEXT.applyCopy}
-          </button>
-        </div>
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex-1 basis-56 text-md text-muted">{TEXT.copyHint}</p>
+            <button type="button" className={button} onClick={() => void run(input)}>
+              <Icon name="folder" size={16} />
+              {TEXT.applyCopy}
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="flex-1 basis-56 text-md text-muted">{TEXT.applyHint}</p>
+            <button
+              type="button"
+              className={button + ' bg-accent-soft text-accent-ink'}
+              onClick={() => void run({ ...input, applyToProject: true })}
+            >
+              <Icon name="check" size={16} />
+              {TEXT.applyProject}
+            </button>
+          </div>
+        </>
       )}
       {last && (
         <div
@@ -106,6 +122,26 @@ export function PatchCopies({ projectId, input, visible, setBusy, reset, report 
             </button>
           </div>
           <code className="text-md wrap-anywhere select-text">{TEXT.copyFolder(last.id)}</code>
+          {keptBackup && (
+            <p role="status" className="text-md">
+              {TEXT.keptBackup}
+            </p>
+          )}
+          {last.application && (
+            <div role="status" className="grid gap-1 border-t border-line pt-2 text-md wrap-anywhere">
+              <h4 className="font-semibold">
+                {TEXT.applicationTitle} · {TEXT.application[last.application.status]}
+              </h4>
+              {last.application.files.map(({ path, state }) => (
+                <p key={path}>
+                  <code>{path}</code> · {TEXT.application[state]}
+                </p>
+              ))}
+              <p className="text-muted">
+                {last.application.status === 'aplicada' ? TEXT.applicationDone : TEXT.applicationHelp}
+              </p>
+            </div>
+          )}
           {result && (
             <div className="space-y-2 text-md wrap-anywhere select-text">
               {result.missing.length > 0 && (

@@ -1,4 +1,4 @@
-// RF-PROJ-010 · Solo se permite materializar copias de texto fuera de los proyectos.
+// RF-PROJ-010 · La solicitud de integrar exige otra aprobación después del respaldo.
 import { z } from 'zod';
 import type { Result } from '../../kernel/result';
 
@@ -65,12 +65,25 @@ export type PatchExport = z.infer<typeof patchExportSchema>;
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
 export const patchCopyInput = patchSelectionSchema.extend({
   reference: reference.extend({ worktree: z.literal(true) }),
+  applyToProject: z.literal(true).optional(),
 });
 export const copyPermission = z.strictObject({
   token: z.string().min(16).max(200),
   seal: hash,
 });
 export const patchCopyOrder = copyPermission.extend({ input: patchCopyInput });
+export const applicationState = z.strictObject({
+  status: z.enum(['registrada', 'previa', 'aplicada', 'parcial', 'conflicto']),
+  files: z
+    .array(
+      z.strictObject({
+        path: file.shape.path,
+        state: z.enum(['previa', 'aplicada', 'conflicto']),
+      }),
+    )
+    .max(8),
+});
+export type ApplicationState = z.infer<typeof applicationState>;
 export const patchCopyManifest = z.strictObject({
   version: z.literal(1),
   id: z.uuid(),
@@ -90,11 +103,13 @@ export const patchCopyManifest = z.strictObject({
 });
 export const patchCopyReceipt = patchCopyManifest.extend({
   status: z.enum(['ausente', 'parcial', 'alterada', 'verificada']),
+  application: applicationState.optional(),
   missing: z.array(z.string().min(1).max(32)).max(18),
   changed: z.array(z.string().min(1).max(32)).max(18),
 });
 export const patchCopyLast = z.strictObject({
   id: z.uuid(),
+  application: applicationState.optional(),
   status: z.enum(['registrada', 'ausente', 'parcial', 'alterada', 'verificada']),
 });
 export type PatchCopyLast = z.infer<typeof patchCopyLast>;

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from 'react';
 import type { AdvisorProvider, AdvisorStatus } from '../../../shared/contracts/ipc/consultations';
 import { ProviderLogin } from '../components/ProviderLogin';
+import { advisorChecks } from '../../../shared/kernel/advisor-checks';
 import { Panel, Pill } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { t } from '../i18n/es';
@@ -8,6 +9,42 @@ import { QuotaReading } from './ProviderQuota';
 import { quotaExpiry, useQuotaClock } from './quota-expiry';
 
 const providers: AdvisorProvider[] = ['codex', 'claude-code'];
+
+function IsolationDetails({ profile }: { profile: AdvisorStatus }) {
+  const { audit } = profile;
+  if (!audit) return null;
+  return (
+    <details className="mt-3 rounded-control border border-line text-sm">
+      <summary className="min-h-8 cursor-pointer px-3 py-2 font-semibold">{t('aislamiento.detalle')}</summary>
+      <div className="grid gap-2 px-3 pb-3 text-muted">
+        <span className="font-mono text-xs">{t('aislamiento.revision', { revision: audit.revision })}</span>
+        <p>{t(`aislamiento.${audit.result}`)}</p>
+        {audit.failed && (
+          <p className="flex items-center gap-2 font-semibold text-warning">
+            <Icon name="alert" size={14} />
+            {t('aislamiento.fallo', { id: audit.failed })}
+            {' · '}
+            {t(`aislamiento.${audit.failed}`)}
+          </p>
+        )}
+        <h4 className="font-semibold text-ink">{t('aislamiento.requisitos')}</h4>
+        <ul className="grid gap-1">
+          {advisorChecks(profile.provider).map((id) => (
+            <li
+              key={id}
+              className={
+                'flex items-baseline gap-2 ' + (id === audit.failed ? 'text-warning font-semibold' : '')
+              }
+            >
+              <span className="w-14 shrink-0 font-mono text-xs">{id}</span>
+              {t(`aislamiento.${id}`)}
+            </li>
+          ))}
+        </ul>
+      </div>
+    </details>
+  );
+}
 
 export function ProviderStatus({ projectId }: { projectId: string }) {
   const [profiles, display] = useState<AdvisorStatus[]>([]);
@@ -150,6 +187,7 @@ export function ProviderStatus({ projectId }: { projectId: string }) {
               {profile && (
                 <>
                   <QuotaReading reading={reading} />
+                  <IsolationDetails profile={profile} />
                   {!recheck && (
                     <p className="mt-3 border-t border-line pt-3 text-sm text-muted">{profile.detail}</p>
                   )}

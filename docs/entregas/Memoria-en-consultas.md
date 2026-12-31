@@ -14,7 +14,7 @@ En **Revisar consulta** comprueba la versión, la vigencia, el texto y los desti
 
 El canal de lectura `notes.choices` expone hasta 50 referencias vigentes con título, tipo y fecha en el proyecto activo. El borrador aporta únicamente el identificador y la versión. El proceso principal relee y verifica el registro, incluida la detección de posibles secretos, al preparar la vista previa, solicitar la confirmación y recibir la orden de envío. Una referencia ajena o desactualizada detiene la consulta. Durante el envío, para cambiar esa nota hay que cancelar la consulta o esperar al cierre. El cambio de día UTC impide iniciar otro turno con el presupuesto anterior.
 
-Este incremento cubre parte de RF-CORTEX-005, RF-MEMORY-008 y RF-MEMORY-009 con las notas manuales de Studio. No activa el aprendizaje desde ejecuciones, la promoción global, la selección automática ni la búsqueda nativa de PostgreSQL. La comprobación de proveedores reales sigue sujeta a las [pruebas de aislamiento](../poc/PoC-04-05-advisor.md).
+Este incremento cubre parte de RF-CORTEX-005, RF-MEMORY-008 y RF-MEMORY-009 con las notas manuales de Studio. El [aprendizaje de consultas](Aprendizaje-de-consultas.md) incorpora procedimientos revisados a este flujo. Siguen pendientes la promoción global, la selección automática y la búsqueda nativa de PostgreSQL. La comprobación de proveedores reales sigue sujeta a las [pruebas de aislamiento](../poc/PoC-04-05-advisor.md).
 
 ## Pruebas
 
