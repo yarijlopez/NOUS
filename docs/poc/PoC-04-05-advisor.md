@@ -59,6 +59,14 @@ En Windows, con perfiles efímeros vacíos y directorio de trabajo distinto del 
 
 ## Límites del diseño
 
+### Permisos de Claude en el canal de texto
+
+NOUS interrumpe la operación si Claude comunica permisos pendientes o denegaciones en la envoltura, en el recibo de control o en la carga de una respuesta de diagnóstico, cuota o interrupción. Tampoco acepta una denegación en un mensaje intermedio como si el turno hubiera concluido con éxito. La negativa a una herramienta válida se limita a la solicitud identificada. Nunca devuelve sus argumentos ni modifica los permisos de la sesión.
+
+La prueba de integración `advisor-transport.test.ts` utiliza una tubería real y un proceso Node que simula el protocolo. Comprueba el rechazo de una solicitud, el descarte de una respuesta tardía y la interrupción de una sesión silenciosa al simular el vencimiento del plazo. No utiliza credenciales ni cuota. Quedan pendientes las verificaciones de la CLI real y de la aprobación interactiva de PoC-11. Estas pruebas no emiten un acta.
+
+### Entorno y transporte
+
 - `src/shared/contracts/advisor/v1.ts` define un contrato Zod de una sola operación. Cada consulta utiliza un `utilityProcess` dedicado y un protocolo por tuberías, sin PTY, sin el proceso de demostraciones, sin PostgreSQL y sin reutilizar la sesión del agente de desarrollo. El proyecto se identifica por UUID de la capa principal. Nunca se pasa al proveedor el directorio real del proyecto. El contexto que llega al modelo es la pregunta y la selección confirmada. El auxiliar rechaza secretos detectados y filtra la respuesta.
 - Los perfiles viven en `<raíz del entorno>/profiles/<proveedor>/<uuid>/`. El directorio `config` es exclusivo de la CLI y `workspace` está separado de los proyectos. NOUS excluye configuraciones locales de plugins, hooks y Skills. Es separación de configuración, no un sandbox. Los ajustes administrados de la máquina y los procesos de la misma cuenta siguen requiriendo validación.
 - En Windows, selecciona el proyecto y abre **Agentes → Comprobar conexión**. Si falta una sesión, pulsa **Abrir acceso de Codex** o **Abrir acceso de Claude Code** y confirma en el diálogo nativo. También puedes hacerlo desde la vista previa de una consulta. El auxiliar vuelve a comprobar el perfil y lanza únicamente la CLI original del proveedor con su entorno dedicado. Completa el acceso en el navegador. NOUS descarta los tres flujos de la CLI de acceso y no captura enlaces, códigos ni credenciales. Si el navegador no se abre, cancela y vuelve a comprobar la conexión. El estado final se obtiene mediante un nuevo diagnóstico. Autenticarse no acredita el aislamiento ni genera una consulta.

@@ -52,19 +52,25 @@ const auth = z.object({
   analyticsDisabled: z.literal(true),
 });
 const session = z.string().max(256).regex(/^\S+$/);
+// Una respuesta de control puede llevar el estado de permisos en la envoltura,
+// en el recibo o dentro de la carga útil. Ningún nivel puede dejar trabajo pendiente.
+const permissionState = z.object({
+  pending_permission_requests: empty.optional(),
+  permission_denials: empty.optional(),
+});
 const envelope = z.object({
   type: z.string(),
   subtype: z.string().optional(),
   session_id: session.optional(),
   parent_tool_use_id: z.null().optional(),
-  pending_permission_requests: empty.optional(),
+  ...permissionState.shape,
 });
 const control = z.object({
   type: z.literal('control_response'),
   response: z.object({
     request_id: z.string(),
     subtype: z.literal('success'),
-    pending_permission_requests: empty.optional(),
+    ...permissionState.shape,
     response: z.unknown(),
   }),
 });
@@ -150,7 +156,6 @@ const result = z.object({
   session_id: session,
   subtype: z.string(),
   is_error: z.boolean(),
-  permission_denials: empty.optional(),
   result: z.string().max(64_000).optional(),
   usage: z
     .object({
@@ -182,7 +187,9 @@ function isHeartbeat(msg: z.infer<typeof envelope>) {
 function readControl(data: unknown, id: string) {
   const parsed = control.safeParse(data);
   requirePolicy(parsed.success && parsed.data.response.request_id === id);
-  return parsed.data.response.response;
+  const payload = parsed.data.response.response;
+  requirePolicy(permissionState.safeParse(payload).success);
+  return payload;
 }
 async function request(pipe: Pipe, id: string, subtype: string) {
   await pipe.send({ type: 'control_request', request_id: id, request: { subtype } });
@@ -217,7 +224,8 @@ export async function claudeQuota(pipe: Pipe) {
       response: z.object({
         request_id: z.literal(request_id),
         subtype: z.literal('error'),
-        pending_permission_requests: empty.optional(),
+        ...permissionState.shape,
+        response: permissionState.optional(),
       }),
     });
     if (unsupported.safeParse(data).success) return undefined;

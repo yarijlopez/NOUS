@@ -168,6 +168,19 @@ describe('Claude Code · canal de texto', () => {
     expect(pipe.sent).toHaveLength(1);
   });
 
+  it.each([
+    control('2', { mcpServers: [], pending_permission_requests: [{}] }),
+    control('2', { mcpServers: [], permission_denials: [{}] }),
+    { ...control('2', { mcpServers: [] }), permission_denials: [{}] },
+  ])(
+    '[RF-NEXUS-015] interrumpe el diagnóstico si MCP informa permisos pendientes o denegados (%#)',
+    async (frame) => {
+      const pipe = new Replay([...diagnostics().slice(0, 3), frame]);
+      await expect(checkClaude(pipe, version)).rejects.toMatchObject({ code: 'E-CONFIG' });
+      expect(pipe.sent).toHaveLength(2);
+    },
+  );
+
   it('[RF-NEXUS-010] admite metadatos nuevos, señales de actividad y texto de la misma sesión', async () => {
     const pipe = new Replay([
       ...diagnostics({ hooks_applied: false, sdk_mcp_manifests_parked: {}, nuevo_dato: 1 }),
@@ -195,6 +208,8 @@ describe('Claude Code · canal de texto', () => {
     { ...answer, session_id: 'otra' },
     { type: 'keep_alive', session_id: 'otra' },
     { type: 'keep_alive', subtype: 'desconocido' },
+    { type: 'keep_alive', permission_denials: [{}] },
+    { ...answer, permission_denials: [{}] },
     { type: 'rate_limit_event', session_id: 'otra', rate_limit_info: { status: 'rejected' } },
     { ...done, permission_denials: [{ tool_name: 'Read' }] },
     { type: 'control_request' },
@@ -219,6 +234,8 @@ describe('Claude Code · canal de texto', () => {
     [control('4', { still_queued: [], cancelled: ['u'] }), 'E-CANCELLED'],
     [control('3', { still_queued: [] }), 'E-CONFIG'],
     [control('4', { still_queued: ['u'] }), 'E-CONFIG'],
+    [control('4', { still_queued: [], pending_permission_requests: [{}] }), 'E-CONFIG'],
+    [control('4', { still_queued: [], permission_denials: [{}] }), 'E-CONFIG'],
     [control('4', {}), 'E-CONFIG'],
   ])('[RF-CORE-008] cancela en vuelo una sola vez y coteja el recibo (%#)', async (ack, code) => {
     const waiting = Promise.withResolvers<undefined>();

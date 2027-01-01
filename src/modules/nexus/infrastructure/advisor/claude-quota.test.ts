@@ -64,6 +64,10 @@ describe('[RF-CORTEX-015] cuota de Claude sin transcripciones ni datos personale
     expect(await claudeQuota(replay(error).pipe)).toBeUndefined();
     for (const data of [
       ctl('otro', usage()),
+      ctl('quota', { ...usage(), pending_permission_requests: [{}] }),
+      ctl('quota', { ...usage(), permission_denials: [{}] }),
+      { ...error, response: { ...error.response, response: { pending_permission_requests: [{}] } } },
+      { ...error, response: { ...error.response, permission_denials: [{}] } },
       { type: 'control_request', request: { subtype: 'can_use_tool' } },
       { ...error, response: { ...error.response, pending_permission_requests: [{}] } },
     ])
