@@ -76,9 +76,9 @@ export class ProjectLearning {
       .parse(rows.find((r) => r.key === KEY)?.value ?? []);
     const now = this.time.now();
     if (
-      new Set(history.map((r) => r.id)).size !== history.length ||
-      new Set(approvals.map((a) => a.runId)).size !== approvals.length ||
-      new Set(approvals.map((a) => a.id)).size !== approvals.length ||
+      new Set(history.map((r) => r.id.toLowerCase())).size !== history.length ||
+      new Set(approvals.map((a) => a.runId.toLowerCase())).size !== approvals.length ||
+      new Set(approvals.map((a) => a.id.toLowerCase())).size !== approvals.length ||
       approvals.some((a) => a.projectId !== projectId || Date.parse(a.resolvedAt) > now)
     )
       throw Error();

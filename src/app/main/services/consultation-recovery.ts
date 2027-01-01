@@ -1,7 +1,7 @@
 // RF-CORE-009, RF-CORTEX-009/011, INV-47. El diario y el libro salen de una sola lectura.
 // Esta operación no recibe texto, permisos de envío ni ningún puerto de proveedor.
 import { combinedUsage, UNKNOWN_USAGE } from '../../../modules/cortex/public';
-import type { SettingsRepository } from '../../../modules/memory/public';
+import type { SettingRecord, SettingsRepository } from '../../../modules/memory/public';
 import { historySchema, type ConsultationHistory } from '../../../shared/contracts/ipc/consultations';
 import { budgetSchema, type BudgetState } from '../../../shared/contracts/ipc/project-budget';
 import { budgetKey } from './project-budget';
@@ -9,6 +9,30 @@ import { budgetKey } from './project-budget';
 type Store = Pick<SettingsRepository, 'getForProject' | 'setProjectBatch'>;
 type Entry = ConsultationHistory[number];
 export const historyKey = 'studio.consultas.v1';
+export function projectHistory(row: SettingRecord | undefined, projectId: string) {
+  if (!row) return [];
+  if (row.key !== historyKey || row.schemaVersion !== 1) throw Error('Versión del diario incompatible.');
+  const history = historySchema.parse(row.value);
+  if (
+    new Set(history.map((item) => item.id.toLowerCase())).size !== history.length ||
+    history.some(
+      (item) =>
+        (item.projectId !== undefined && item.projectId !== projectId) ||
+        (item.learning && item.learning.projectId !== projectId),
+    )
+  )
+    throw Error('El diario contiene identificadores duplicados o consultas de otro proyecto.');
+  return history;
+}
+
+// Los avisos sin revisar no caducan al rotar las últimas 50 consultas.
+export function retainHistory(history: ConsultationHistory) {
+  if (history.length < 50) return history;
+  const index = history.findLastIndex(
+    ({ lifecycle }) => lifecycle?.state !== 'interrumpida' || !!lifecycle.closedAt,
+  );
+  return index === -1 ? null : history.toSpliced(index, 1);
+}
 export function incomplete(entry: Entry) {
   if (entry.lifecycle) return entry.lifecycle.state === 'activa';
   // El diario v1 original no identificaba explícitamente el estado de la consulta.
@@ -68,10 +92,12 @@ function checkReservations(entries: Entry[], ledger: BudgetState) {
 export async function recoverConsultations(store: Store, projectId: string, now = new Date()) {
   const rows = await store.getForProject(projectId, [historyKey, budgetKey]);
   const saved = rows.find((r) => r.key === historyKey);
-  const history = historySchema.parse(saved ? saved.value : []);
+  const history = projectHistory(saved, projectId);
   const unfinished = history.filter(incomplete);
   if (!unfinished.length) return { history, recovered: 0 };
-  const ledger = budgetSchema.parse(rows.find((r) => r.key === budgetKey)?.value);
+  const budget = rows.find((r) => r.key === budgetKey);
+  if (budget?.schemaVersion !== 1) throw Error('Versión del presupuesto incompatible.');
+  const ledger = budgetSchema.parse(budget.value);
   if (
     ledger.projectId !== projectId ||
     ledger.date > now.toISOString().slice(0, 10) ||

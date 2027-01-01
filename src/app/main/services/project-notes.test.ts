@@ -152,6 +152,15 @@ describe('Historial de notas manuales', () => {
     seed(B, 'studio.consultas.v1', [history]);
     seed(A, 'studio.consultas.v1', [{ ...history, ok: false }]);
     expect((await change(cmd)).ok).toBe(false);
+    for (const rows of [
+      [{ ...history, projectId: B }],
+      [{ ...history, learning: { projectId: B } }],
+      [history, history],
+      [{ ...history, lifecycle: { state: 'interrumpida' } }],
+    ]) {
+      seed(A, 'studio.consultas.v1', rows);
+      expect((await change(cmd)).ok).toBe(false);
+    }
     seed(A, 'studio.consultas.v1', [history]);
     const a = value(await change(cmd));
     expect(a.source).toEqual({ id: reference, at, providers: ['codex'] });

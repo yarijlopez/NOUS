@@ -190,6 +190,7 @@ describe('Aprendizaje de consultas de texto con decisiones independientes', () =
       uncertain,
       future,
       entry(23, B),
+      { ...entry(27), projectId: B },
       { ...entry(24), ok: false },
       { ...entry(25), turns: [] },
       { ...entry(26), mode: 'comparar' },

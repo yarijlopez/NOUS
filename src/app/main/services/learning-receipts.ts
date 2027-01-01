@@ -45,6 +45,7 @@ export function receipt(projectId: string, row: Entry, now: number) {
   const { learning, providers, turns, id, at, mode } = row;
   if (
     !learning ||
+    (row.projectId !== undefined && row.projectId !== projectId) ||
     !row.ok ||
     row.lifecycle?.state !== 'finalizada' ||
     learning.projectId !== projectId ||
@@ -54,7 +55,8 @@ export function receipt(projectId: string, row: Entry, now: number) {
     providers.length !== learning.participants.length ||
     turns.length !== learning.steps.length ||
     new Set(providers).size !== providers.length ||
-    new Set([...learning.steps, ...learning.participants, id]).size !== turns.length + providers.length + 1 ||
+    new Set([...learning.steps, ...learning.participants, id].map((key) => key.toLowerCase())).size !==
+      turns.length + providers.length + 1 ||
     !providers.every((p) => turns.some((t) => t.provider === p)) ||
     turns.some((t) => t.status !== 'confirmado' || !providers.includes(t.provider))
   )

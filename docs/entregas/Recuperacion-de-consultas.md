@@ -11,6 +11,10 @@ Al abrir el proyecto, el centro de control avisa si hay consultas interrumpidas 
 
 ## Qué se guarda
 
+El historial admite 50 consultas por proyecto. Cuando está lleno, la siguiente consulta desplaza la entrada más antigua que no tenga un aviso pendiente de revisión. Si las 50 tienen avisos pendientes, NOUS pide revisar al menos uno antes de preparar otro envío. Cerrar un aviso no libera reservas ni repite turnos.
+
+Las consultas nuevas se vinculan al identificador del proyecto desde el primer registro. Se comprueban las versiones del diario y del presupuesto, los identificadores duplicados y la procedencia del cierre de aprendizaje. Los diarios anteriores sin identificador siguen vinculados a la clave de proyecto del almacén. Si se detecta un conflicto, la recuperación se detiene para ese proyecto sin sobrescribir los datos.
+
 El proceso principal registra una consulta activa tras la confirmación y las comprobaciones de perfiles, antes de preparar el primer turno. Cada reserva se confirma junto con el diario antes de invocar al proveedor. La liquidación y la respuesta confirmada actualizan sus contadores en un solo lote. El registro solo guarda metadatos, referencias de nota y contadores. No persiste preguntas, extractos, respuestas, aprobaciones ni credenciales.
 
 Al abrir la base, antes de publicar los servicios, se consulta cada proyecto registrado. La recuperación también se intenta al leer el historial o el presupuesto y antes de preparar un envío cuando no hay un diario en uso. Si hay una consulta activa sin terminar o una fila antigua sin confirmar, la recuperación conserva los turnos confirmados, reclasifica cada turno pendiente como incierto e invalida las vistas previas anteriores mediante la revisión del presupuesto. Guarda ambos registros en una sola operación de Memory.

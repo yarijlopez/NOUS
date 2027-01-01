@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { webContents } from 'electron';
 import { z } from 'zod';
 import { loadHistory, openJournal } from '../services/consultation-journal';
-import { closeInterrupted, recoverConsultations } from '../services/consultation-recovery';
+import { closeInterrupted, recoverConsultations, retainHistory } from '../services/consultation-recovery';
 import { runConsultation } from '../../../modules/core/public';
 import type { SecretDetector, SensitiveAction } from '../../../modules/sentinel/public';
 import { AdvisorStatusSchema, AdvisorTargetSchema } from '../../../shared/contracts/advisor/v1';
@@ -86,7 +86,15 @@ export function registerConsultations(
       if (!core) return conflict(correlationId);
       const store = core.memory.settings;
       // El envío ya reservó su lugar en running, pero aún no ha abierto el diario.
-      if (starting || !running.has(projectId)) await recoverConsultations(store, projectId);
+      if (starting || !running.has(projectId)) {
+        const { history } = await recoverConsultations(store, projectId);
+        if (!retainHistory(history))
+          return fail(
+            'E-CONFLICT',
+            'Hay 50 interrupciones pendientes. Revisa una en el historial antes de continuar.',
+            correlationId,
+          );
+      }
       const result = await new ProjectNotesService(store, detector).forConsultation(
         projectId,
         note,

@@ -37,6 +37,7 @@ export function initialBudget(projectId: string, now = new Date()): BudgetState 
 export async function loadBudget(db: Store, id: string, now = new Date()): Promise<BudgetState> {
   const [row] = await db.getForProject(id, [budgetKey]);
   if (!row) return initialBudget(id, now);
+  if (row.key !== budgetKey || row.schemaVersion !== 1) throw Error('Versión del presupuesto incompatible.');
   const state = budgetSchema.parse(row.value);
   if (state.projectId !== id || state.date > day(now)) throw new Error('Presupuesto incoherente.');
   if (state.date === day(now)) return state;

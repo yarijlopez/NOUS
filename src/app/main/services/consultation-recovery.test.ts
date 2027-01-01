@@ -65,6 +65,54 @@ async function interrupted(ackLost = false) {
 }
 
 describe('Recuperación de consultas de texto sin proveedor', () => {
+  it('[RF-CORE-009] no pisa interrupciones abiertas al rotar el diario lleno', async () => {
+    const f = await interrupted();
+    const [row] = (await recoverConsultations(f.db, id, restart)).history;
+    if (!row) throw Error('Falta la consulta');
+    expect(row.projectId).toBe(id);
+    const rows = Array.from({ length: 50 }, (_, i) => ({
+      ...row,
+      id: i.toString(16).padStart(8, '0') + row.id.slice(8),
+    }));
+    f.rows.set(historyKey, { key: historyKey, value: rows, schemaVersion: 1, updatedAt: restart });
+    f.write.mockClear();
+    await expect(openJournal(f.db, f.ledger(), plan, f.send, () => restart)).rejects.toThrow('interrupción');
+    expect(f.write).not.toHaveBeenCalled();
+    const reviewed = rows[7]?.id;
+    if (!reviewed) throw Error('Falta el aviso para revisar');
+    expect(await closeInterrupted(f.db, id, reviewed, restart)).toBe(true);
+    const journal = await openJournal(f.db, f.ledger(), plan, f.send, () => restart);
+    expect(await journal.begin()).toBe(true);
+    expect(
+      f
+        .history()
+        .slice(1)
+        .map((r) => r.id),
+    ).toEqual(rows.filter((r) => r.id !== reviewed).map((r) => r.id));
+  });
+
+  it('[RF-MEMORY-002] rechaza diarios ajenos, ambiguos o de versión desconocida antes de recuperar', async () => {
+    const f = await interrupted();
+    const [entry] = f.history();
+    if (!entry) throw Error('Falta la consulta');
+    f.write.mockClear();
+    for (const value of [
+      [{ ...entry, projectId: other }],
+      [entry, entry],
+      [entry, { ...entry, id: entry.id.toUpperCase() }],
+    ]) {
+      f.rows.set(historyKey, { key: historyKey, value, schemaVersion: 1, updatedAt: now });
+      await expect(recoverConsultations(f.db, id, restart)).rejects.toThrow();
+      await expect(loadHistory(f.db, id)).rejects.toThrow();
+    }
+    f.rows.set(historyKey, { key: historyKey, value: [entry], schemaVersion: 2, updatedAt: now });
+    await expect(recoverConsultations(f.db, id, restart)).rejects.toThrow();
+    f.rows.set(historyKey, { key: historyKey, value: [entry], schemaVersion: 1, updatedAt: now });
+    f.rows.set(budgetKey, { key: budgetKey, value: f.ledger(), schemaVersion: 2, updatedAt: now });
+    await expect(loadBudget(f.db, id, restart)).rejects.toThrow();
+    await expect(recoverConsultations(f.db, id, restart)).rejects.toThrow();
+    expect(f.write).not.toHaveBeenCalled();
+  });
   it('[RF-CORE-009] detecta la preparación interrumpida antes de reservar un turno', async () => {
     const f = memory();
     const send = vi.fn(async () => answer);

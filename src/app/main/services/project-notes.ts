@@ -35,7 +35,18 @@ type Source = z.infer<typeof sourceSchema>;
 type Store = Pick<SettingsRepository, 'getForProject' | 'setForProject'>;
 export type ActivateProcedure = (note: ProjectNote) => Promise<boolean>;
 const records = z.array(storedNoteSchema).max(NOTES_LIMIT);
-const references = z.array(sourceSchema.extend({ ok: z.boolean() }).strip()).max(50);
+const references = z
+  .array(
+    sourceSchema
+      .extend({
+        ok: z.boolean(),
+        projectId: z.uuid().optional(),
+        learning: z.object({ projectId: z.uuid() }).optional(),
+        lifecycle: z.object({ state: z.string() }).optional(),
+      })
+      .strip(),
+  )
+  .max(50);
 const normalize = (s: string) =>
   s.toLocaleLowerCase('es').normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').trim();
 function current(note: Stored) {
@@ -84,8 +95,8 @@ function consistent(note: Stored) {
     (note.kind !== 'leccion' ||
       trace.projectId !== note.projectId ||
       trace.examples[0]?.runId !== note.source?.id ||
-      new Set(trace.examples.map((e) => e.runId)).size !== trace.examples.length ||
-      new Set(trace.examples.map((e) => e.approvalId)).size !== trace.examples.length)
+      new Set(trace.examples.map((e) => e.runId.toLowerCase())).size !== trace.examples.length ||
+      new Set(trace.examples.map((e) => e.approvalId.toLowerCase())).size !== trace.examples.length)
   )
     return false;
   return note.revisions.every((rev, i) => {
@@ -169,7 +180,7 @@ export class ProjectNotesService {
     if (
       (row && row.schemaVersion !== 1) ||
       !parsed.success ||
-      new Set(parsed.data.map((n) => n.id)).size !== parsed.data.length ||
+      new Set(parsed.data.map((n) => n.id.toLowerCase())).size !== parsed.data.length ||
       parsed.data.some((n) => n.projectId !== projectId || !consistent(n) || this.unsafe(n))
     )
       throw new DamagedRecord();
@@ -178,9 +189,15 @@ export class ProjectNotesService {
     const sources: Source[] = [];
     if (history && history.schemaVersion === 1) {
       const data = references.safeParse(history.value);
-      if (data.success)
-        for (const { id, at, providers, ok } of data.data) {
-          if (ok) sources.push({ id, at, providers });
+      if (data.success && new Set(data.data.map((r) => r.id.toLowerCase())).size === data.data.length)
+        for (const { id, at, providers, ok, projectId: owner, learning, lifecycle } of data.data) {
+          if (
+            ok &&
+            (!owner || owner === projectId) &&
+            (!learning || learning.projectId === projectId) &&
+            (!lifecycle || lifecycle.state === 'finalizada')
+          )
+            sources.push({ id, at, providers });
         }
     }
     return { notes: parsed.data, sources };

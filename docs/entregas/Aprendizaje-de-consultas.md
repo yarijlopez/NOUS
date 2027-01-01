@@ -20,6 +20,10 @@ Este incremento conecta [Evolution](Evolution.md) con **Historial → Memoria de
 
 ## Alcance y pruebas
 
+El historial conserva hasta 50 consultas y da prioridad a las [interrupciones sin revisar](Recuperacion-de-consultas.md). Los resultados de otro proyecto no se ofrecen como fuentes de una nota ni se aceptan como ejemplos para un procedimiento. Las referencias antiguas siguen sujetas a las comprobaciones de proyecto disponibles en su versión.
+
+La prueba de integración `tests/integration/learning-recovery.test.ts` recorre los seis planes de Core en un esquema desechable de PostgreSQL. En cada modo persiste dos resultados de texto, recupera una tercera consulta interrumpida, verifica los resultados, propone una lección, comprueba la negativa y la aceptación, contrasta el aislamiento con otro proyecto y archiva la lección. Los proveedores y las decisiones son simulados. La prueba también comprueba que la pregunta y la respuesta de prueba no aparecen en los registros.
+
 Aporta una vía de aprendizaje básico para RF-EVO-001, RF-EVO-003, RF-MEMORY-006, RN-012 y RN-027. No procesa ejecuciones de código, activa Skills, cambia permisos, modifica el enrutamiento ni promueve lecciones entre proyectos. Quedan pendientes la integración con las tablas completas de ejecuciones, la validación de artefactos externos y la evaluación de mejora de resultados. No se entrena ningún modelo.
 
 Las pruebas de `project-learning` en servicios e IPC usan almacenes, respuestas y diálogos sintéticos. Abarcan el diario, las referencias ajenas o alteradas, la separación de decisiones, el cambio de marco y proyecto, la repetición, la revisión y el archivo. Las pruebas de `project-notes`, `consultation-journal` y `evolution-service` cubren los contratos relacionados.

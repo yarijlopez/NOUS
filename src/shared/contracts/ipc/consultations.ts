@@ -60,6 +60,7 @@ export const historySchema = z
   .array(
     summary.extend({
       id: z.uuid(),
+      projectId: z.uuid().optional(),
       at: z.iso.datetime(),
       mode,
       note: noteRefSchema.optional(),

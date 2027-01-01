@@ -11,7 +11,7 @@ import {
 } from '../../../shared/contracts/ipc/consultations';
 import { budgetSchema, type BudgetState } from '../../../shared/contracts/ipc/project-budget';
 import { budgetKey, reserveTurn, settleTurn } from './project-budget';
-import { historyKey, incomplete } from './consultation-recovery';
+import { historyKey, incomplete, projectHistory, retainHistory } from './consultation-recovery';
 
 type Store = Pick<SettingsRepository, 'getForProject' | 'setProjectBatch'>;
 type Entry = ConsultationHistory[number];
@@ -21,7 +21,7 @@ type Ask = ConsultationDeps['ask'];
 type Response = Awaited<ReturnType<Ask>>;
 export async function loadHistory(store: Pick<Store, 'getForProject'>, projectId: string) {
   const [row] = await store.getForProject(projectId, [historyKey]);
-  return historySchema.parse(row?.value ?? []);
+  return projectHistory(row, projectId);
 }
 
 export async function openJournal(
@@ -37,8 +37,12 @@ export async function openJournal(
   if (projectId !== preview.projectId) throw new Error('El presupuesto pertenece a otro proyecto.');
   const previous = await loadHistory(store, projectId);
   if (previous.some(incomplete)) throw new Error('Hay consultas pendientes de recuperación.');
+  const available = retainHistory(previous);
+  if (!available) throw new Error('Revisa una interrupción antes de abrir otra consulta.');
+  const retained = available;
   let entry: Entry = {
     id: randomUUID(),
+    projectId,
     ok: false,
     at: clock().toISOString(),
     mode: preview.mode,
@@ -78,7 +82,7 @@ export async function openJournal(
     try {
       const rows = historySchema.parse([
         { ...candidate, lifecycle: { state: final ? 'finalizada' : 'activa' } },
-        ...previous.slice(0, 49),
+        ...retained,
       ]);
       const state = budgetSchema.parse(next);
       if (state.projectId !== projectId) throw new Error('Presupuesto ajeno.');

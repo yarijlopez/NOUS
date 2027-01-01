@@ -42,7 +42,7 @@ function fixture() {
   data.set(historyKey, [record]);
   data.set(budgetKey, initialBudget(projectId, at));
   const getForProject = vi.fn(async (_project: string, keys: string[]) =>
-    keys.map((key) => ({ key, value: data.get(key) })),
+    keys.map((key) => ({ key, value: data.get(key), schemaVersion: 1, updatedAt: at })),
   );
   const setProjectBatch = vi.fn(async (_project: string, entries: { key: string; value: unknown }[]) => {
     for (const entry of entries) data.set(entry.key, entry.value);
