@@ -110,7 +110,7 @@ function fixture(events: unknown[], pre: unknown[] = preflight) {
     const client = await CodexProtocol.connect(pipe, profile);
     await client.activeSkills(profile.cwd);
     if (checkQuota) await client.readQuota();
-    return client.ask(profile, prompt);
+    return client.ask(profile, prompt, async () => undefined);
   };
   return { ask, sent, reading: reading.promise, cancel: () => cancel?.() };
 }

@@ -2,7 +2,11 @@
 
 ## Resultado y alcance
 
-**Revisión vigente para nuevas actas · `advisor-text-6`.** La [prueba de programación y permisos](./Programacion-y-aislamiento.md) distingue los resultados de las revisiones 5 y 6. Desde la revisión 6 una solicitud de herramienta válida de Claude recibe denegación explícita e interrupción. Las actas anteriores no habilitan consultas. La recuperación del [diario local](../entregas/Recuperacion-de-consultas.md) no reanuda la sesión remota.
+**Revisión vigente para nuevas actas · `advisor-text-7`.** La [prueba de programación y permisos](./Programacion-y-aislamiento.md) distingue los resultados de las revisiones 5 y 6. Desde la revisión 6 una solicitud de herramienta válida de Claude recibe denegación explícita e interrupción. Las actas anteriores no habilitan consultas. La recuperación del [diario local](../entregas/Recuperacion-de-consultas.md) no reanuda la sesión remota.
+
+La revisión 7 vuelve a comprobar el acta, sus evidencias, el ejecutable y el perfil tras leer la cuota y antes de entregar la pregunta. En Codex se repite la validación al terminar de abrir el hilo, antes de enviar el turno. Una revocación, una alteración del perfil, una cancelación o una cuota caducada en ese intervalo impiden el envío. La comprobación no garantiza la ausencia de cambios posteriores ni sustituye al aislamiento del sistema operativo.
+
+En los dos adaptadores se rechazan también las ubicaciones de complementos, comandos, reglas, instrucciones y políticas locales dentro del directorio de configuración. El diagnóstico manual con perfiles sintéticos de Windows y clientes oficiales Codex 0.174.0 y Claude Code 2.1.358 comprobó 15 marcadores por cliente. Ambas configuraciones limpias permitieron repetir el diagnóstico de versión. Se usaron clientes sin sesión y sin enviar consultas. Si una distribución crea una de estas ubicaciones por sí sola, incluso tras el acceso, se bloquea el siguiente arranque hasta revisar la compatibilidad. Es evidencia parcial para ISO-01, ISO-02, ISO-03, ISO-05 e ISO-12. No demuestra la ejecución de un complemento de referencia ni el bloqueo de acciones durante un turno.
 
 **Sesiones comprobadas en Windows el 31 de diciembre de 2026.** Tras el acceso manual de la usuaria, «Agentes → Comprobar conexión» confirmó las sesiones oficiales de ChatGPT en Codex 0.174.0 y de Claude Code 2.1.358 en el perfil del proyecto de desarrollo. Al reiniciar con el supervisor de procesos del incremento `advisor-text-2` se repitió el diagnóstico y ambos mostraron «Sesión verificada». Se observó «Consultas bloqueadas» en los dos casos. No se enviaron archivos ni preguntas a modelos. La verificación no acredita una respuesta del servicio, cuota disponible ni aislamiento.
 
@@ -91,7 +95,7 @@ La prueba de integración `advisor-transport.test.ts` utiliza una tubería real 
 
 ```powershell
 $casos = @(1..14 | ForEach-Object { 'ISO-{0:D2}' -f $_ }) + @('PoC-04','PoC-05','PoC-06')
-$revision = 'advisor-text-6'
+$revision = 'advisor-text-7'
 $ambito = 'texto_sin_herramientas'
 $huella = (Get-FileHash -LiteralPath $ejecutable -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($proveedor -eq 'claude-code') { $casos += @('DP-02','PoC-11') }

@@ -171,6 +171,9 @@ for (const provider of ['codex', 'claude-code'] as const) {
           join(config, 'CLAUDE.local.md'),
           join(config, 'settings.local.json'),
           join(config, 'hooks.json'),
+          join(config, 'managed-settings.json'),
+          join(config, 'requirements.toml'),
+          join(config, 'instructions.md'),
         ]) {
           await writeFile(file, 'marcador de prueba', { flag: 'wx' });
           await expect(test.open(provider, projectA)).rejects.toMatchObject({ code: 'E-CONFIG' });
@@ -178,6 +181,39 @@ for (const provider of ['codex', 'claude-code'] as const) {
         }
         const other = await test.open(provider, projectB);
         expect(other.cwd).not.toBe(cwd);
+      } finally {
+        await test.dispose();
+      }
+    },
+  );
+  it.runIf(process.platform === 'win32')(
+    '[RF-NEXUS-020] [RF-SENTINEL-023] ' +
+      provider +
+      ' bloquea extensiones entre arranques y conserva el proyecto vecino',
+    async () => {
+      const test = await lab();
+      try {
+        const a = await test.open(provider, projectA);
+        const b = await test.open(provider, projectB);
+        const signal = AbortSignal.timeout(20000);
+        for (const name of [
+          'plugins',
+          'commands',
+          'rules',
+          'output-styles',
+          'managed-settings.d',
+          'policies',
+          '.claude-plugin',
+        ]) {
+          const dir = join(a.config, name);
+          await mkdir(dir);
+          await expect(capture(a, ['--version'], signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+          await expect(openLogin(a, signal)).rejects.toMatchObject({ code: 'E-CONFIG' });
+          await expect(test.open(provider, projectA)).rejects.toMatchObject({ code: 'E-CONFIG' });
+          await expect(capture(b, ['--version'], signal)).resolves.toBe(process.version);
+          await rmdir(dir);
+        }
+        await expect(capture(a, ['--version'], signal)).resolves.toBe(process.version);
       } finally {
         await test.dispose();
       }

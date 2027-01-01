@@ -358,7 +358,7 @@ export class CodexProtocol {
     requirePolicy(item && pathKey(item.cwd) === pathKey(cwd));
     return [...new Set(item.skills.filter((s) => s.enabled).map((s) => s.name))].sort();
   }
-  async ask(profile: Profile, prompt: string): Promise<AdvisorReply> {
+  async ask(profile: Profile, prompt: string, beforeTurn: () => Promise<void>): Promise<AdvisorReply> {
     if (!this.authenticated) throw new Failure('E-AUTH');
     const initialBlock = usageBlock(this.quota);
     if (initialBlock) throw initialBlock;
@@ -389,6 +389,7 @@ export class CodexProtocol {
     };
     // RN-033. Al abrir el hilo la cuota puede caducar o invalidarse por un aviso.
     // La lectura solo sirve para un turno y se comprueba justo antes de enviar el texto.
+    await beforeTurn();
     const block = usageBlock(this.quota);
     this.quota = undefined;
     if (block) throw block;

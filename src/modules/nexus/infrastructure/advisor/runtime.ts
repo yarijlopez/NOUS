@@ -152,7 +152,21 @@ export async function runAdvisor(
       // El texto confirmado debe coincidir con el enviado. No se altera en silencio una vista previa.
       if (sensitivePrompt(text, filter))
         throw new Failure('E-VALIDATION', 'Revisa la vista previa y retira la información sensible.');
-      const reply: AdvisorReply = protocol ? await protocol.ask(profile, text) : await askClaude(pipe, text);
+      // La autenticación y la lectura de cuota pueden tardar. Una revocación
+      // durante ese intervalo debe impedir que el texto salga del proceso.
+      const revalidate = async () => {
+        cancelled(signal);
+        const latest = await services.evidence(profile, version);
+        if (latest !== 'verified') throw new Failure('E-CONFIG', evidenceInfo[latest]);
+        await profile.beforeSpawn?.(profile);
+        cancelled(signal);
+        const finalBudget = usageBlock(quota, Date.now(), provider);
+        if (finalBudget) throw finalBudget;
+      };
+      await revalidate();
+      const reply: AdvisorReply = protocol
+        ? await protocol.ask(profile, text, revalidate)
+        : await askClaude(pipe, text);
       if (reply.ok) reply.text = filter.redact(reply.text).text;
       return { v: 1, type: 'ask', data: reply };
     });

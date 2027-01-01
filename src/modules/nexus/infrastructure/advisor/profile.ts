@@ -69,6 +69,7 @@ export function paths(root: string, provider: AdvisorProvider, projectId: string
 const markers = [
   '.codex',
   '.claude',
+  '.claude-plugin',
   '.mcp.json',
   '.agents',
   '.git',
@@ -84,6 +85,15 @@ const configMarkers = [
   'settings.local.json',
   'hooks.json',
   'hooks',
+  'plugins',
+  'commands',
+  'rules',
+  'output-styles',
+  'managed-settings.json',
+  'managed-settings.d',
+  'requirements.toml',
+  'policies',
+  'instructions.md',
   'skills',
   'agents',
 ];

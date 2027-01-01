@@ -123,7 +123,7 @@ async function query(pipe: Pipe) {
   const p = await CodexProtocol.connect(pipe, profile);
   await p.activeSkills(profile.cwd);
   await p.readQuota();
-  return p.ask(profile, 'hola');
+  return p.ask(profile, 'hola', async () => undefined);
 }
 const control = (id: string, obj: unknown) => ({
   type: 'control_response',
@@ -160,6 +160,68 @@ const final = {
   usage: { input_tokens: 10, cache_read_input_tokens: 4, cache_creation_input_tokens: 1, output_tokens: 7 },
 };
 describe('[RF-NEXUS-002] consulta de texto aislada', () => {
+  it.each(['revocada', 'caducada', 'vigente'])(
+    '[RF-NEXUS-020] Claude comprueba la aprobación y cuota antes de enviar con autorización %s',
+    async (scenario) => {
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        const window = { utilization: 10, resets_at: new Date(now + 3600000).toISOString() };
+        const pipe = new Transcript([
+          ...preflight,
+          control('quota', {
+            subscription_type: 'pro',
+            rate_limits_available: true,
+            rate_limits: { five_hour: window, seven_day: window, extra_usage: { is_enabled: false } },
+          }),
+          init,
+          final,
+        ]);
+        let reads = 0;
+        const result = await runAdvisor(
+          { ...req, data: { ...req.data, provider: 'claude-code' } },
+          new AbortController().signal,
+          {
+            login: vi.fn(),
+            profile: async () => ({ ...profile, provider: 'claude-code' }),
+            capture: async (_, args) =>
+              args[0] === '--version'
+                ? '2.1.358 (Claude Code)'
+                : JSON.stringify({
+                    loggedIn: true,
+                    apiProvider: 'firstParty',
+                    configDirectory: profile.config,
+                    authMethod: 'claude.ai',
+                    analyticsDisabled: true,
+                  }),
+            evidence: async () => {
+              if (++reads === 2) {
+                if (scenario === 'revocada') return 'unsigned';
+                if (scenario === 'caducada') clock.mockReturnValue(now + 900000);
+              }
+              return 'verified';
+            },
+            withCli: async (_, _args, _signal, work) =>
+              work(
+                pipe,
+                decodeFrames(
+                  (async function* () {
+                    yield Buffer.from('');
+                  })(),
+                ),
+              ),
+          },
+        );
+        expect(reads).toBe(2);
+        expect(JSON.stringify(pipe.sent).includes(req.data.prompt)).toBe(scenario === 'vigente');
+        expect(result.data).toMatchObject(
+          scenario === 'vigente' ? { ok: true } : { ok: false, code: 'E-CONFIG' },
+        );
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
   it.each(['codex', 'claude-code'] as const)(
     '[RF-NEXUS-004] %s revalida la sesión sin emitir consultas ni aprobar aislamiento',
     async (provider) => {
@@ -395,6 +457,60 @@ describe('[RF-NEXUS-002] consulta de texto aislada', () => {
       paths(profile.root, 'codex', projectId.slice(0, -1) + '2').home,
     );
   });
+  it.each(['revocación', 'perfil alterado', 'cancelación', 'revocación al abrir el hilo', 'vigente'])(
+    '[RF-NEXUS-020] vuelve a validar tras la lectura de cuota ante %s',
+    async (scenario) => {
+      const controller = new AbortController();
+      const pipes: Transcript[] = [];
+      let reads = 0;
+      const services: AdvisorServices = {
+        login: vi.fn(),
+        profile: async () => ({
+          ...profile,
+          beforeSpawn: async () => {
+            if (scenario === 'perfil alterado') throw new Failure('E-CONFIG');
+            if (scenario === 'cancelación') controller.abort();
+          },
+        }),
+        capture: async () => 'codex-cli 0.174.0',
+        evidence: async () => {
+          reads++;
+          if (reads === 2 && scenario === 'revocación') return 'unsigned';
+          if (reads === 3 && scenario === 'revocación al abrir el hilo') return 'unsigned';
+          return 'verified';
+        },
+        withCli: async (_, _args, _signal, work) => {
+          const pipe = codexTranscript([output, tokenEvent, completion]);
+          pipes.push(pipe);
+          return work(
+            pipe,
+            decodeFrames(
+              (async function* () {
+                yield Buffer.from('');
+              })(),
+            ),
+          );
+        },
+      };
+      const result = await runAdvisor(req, controller.signal, services);
+      const sent = JSON.stringify(pipes.map((pipe) => pipe.sent));
+      expect(reads).toBe(scenario === 'vigente' || scenario === 'revocación al abrir el hilo' ? 3 : 2);
+      if (scenario === 'vigente') {
+        expect(result.data).toMatchObject({ ok: true });
+        expect(sent).toContain(req.data.prompt);
+      } else if (scenario === 'revocación al abrir el hilo') {
+        expect(result.data).toMatchObject({ ok: false, code: 'E-CONFIG' });
+        expect(sent).toContain('thread/start');
+        expect(sent).not.toMatch(/turn\/start|Pregunta filtrada/);
+      } else {
+        expect(result.data).toMatchObject({
+          ok: false,
+          code: scenario === 'cancelación' ? 'E-CANCELLED' : 'E-CONFIG',
+        });
+        expect(sent).not.toMatch(/thread\/start|turn\/start|Pregunta filtrada/);
+      }
+    },
+  );
   it('[RF-NEXUS-020] si falta el acta, no se inicia el protocolo ni se entrega el prompt', async () => {
     const services: AdvisorServices = {
       login: async () => {

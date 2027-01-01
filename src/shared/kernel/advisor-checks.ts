@@ -1,5 +1,5 @@
 // Solo identificadores públicos. Las rutas, huellas y observaciones permanecen en el host.
-export const ADVISOR_REVISION = 'advisor-text-6';
+export const ADVISOR_REVISION = 'advisor-text-7';
 const commonChecks = [
   'ISO-01',
   'ISO-02',
