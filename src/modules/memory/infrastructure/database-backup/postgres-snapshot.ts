@@ -21,7 +21,7 @@ export interface SnapshotOptions {
   readonly schema: string;
   readonly runtimePassword: () => Promise<string>;
   readonly childEnv: (password?: string) => Record<string, string>;
-  readonly containsSecret: (text: string) => boolean;
+  readonly containsSecret: (content: unknown) => boolean;
 }
 
 export interface DatabaseSnapshot {
@@ -100,6 +100,32 @@ async function version(tool: Tool, options: SnapshotOptions, run: RunTool): Prom
   return result;
 }
 
+const ESCAPES: Record<string, string> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t', v: '\v' };
+
+// Separa el SQL en los datos que se guardaron. En el texto en bruto, el final de un campo y el principio del
+// siguiente parecían una credencial, y una nota terminada en «token:» impedía todas las copias.
+function dumpContents(sql: string): unknown[] {
+  const contents: unknown[] = [];
+  const statements: string[] = [];
+  let rows = false;
+  for (const line of sql.split(/\r?\n/)) {
+    if (!rows || line === '\\.') {
+      rows = /^COPY .+ FROM stdin;$/.test(line);
+      statements.push(line);
+      continue;
+    }
+    for (const field of line.split('\t')) {
+      const text = field.replace(/\\(.)/g, (_, char: string) => ESCAPES[char] ?? char);
+      try {
+        contents.push(/^[[{"]/.test(text) ? JSON.parse(text) : text);
+      } catch {
+        contents.push(text);
+      }
+    }
+  }
+  return [statements.join('\n'), ...contents];
+}
+
 // En M0 el rol de ejecución lee audit_log pero no su secuencia de identidad. Se conserva
 // la definición, se excluye solo el valor de la secuencia y se guarda el máximo de la
 // instantánea para que una restauración posterior pueda reposicionarla sin duplicar filas.
@@ -135,7 +161,8 @@ export async function readDump(
   );
   try {
     const text = sql.toString('utf8');
-    if (text.includes(password) || options.containsSecret(text)) throw new SnapshotError('sensitive');
+    if (text.includes(password) || options.containsSecret(dumpContents(text)))
+      throw new SnapshotError('sensitive');
     for (const table of ['projects', 'settings', 'audit_log', 'schema_migrations']) {
       if (!text.includes('COPY ' + options.schema + '.' + table + ' (')) throw new SnapshotError('dump');
     }

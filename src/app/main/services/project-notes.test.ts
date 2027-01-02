@@ -263,6 +263,15 @@ describe('Historial de notas manuales', () => {
     expect((await change({ ...approve(n), reason: canary })).ok).toBe(false);
     expect(JSON.stringify([...db.values()])).not.toContain(canary);
   });
+  it('[RF-MEMORY-002] [RF-SENTINEL-022] una regla nueva no deja ilegibles los apuntes ya guardados', async () => {
+    const { filter, list, change } = setup();
+    const n = value(await change(create));
+    filter.registerKnownSecret(content.body);
+    expect(value(await list({ state: 'todas' })).total).toBe(1);
+    expect(await change(approve(n))).toMatchObject({ ok: false, error: { code: 'E-POLICY' } });
+    const clean = value(await change(revise(n, { body: 'Texto corregido' })));
+    expect(value(await change({ ...approve(clean), action: 'archive' })).state).toBe('archivada');
+  });
   it('[RF-MEMORY-015] rechaza propiedades de promoción, ejecución y procedencia impuesta', () => {
     for (const injected of [
       { scope: 'global' },

@@ -132,7 +132,7 @@ async function restoreProject(fields: (string | null)[], origin: string) {
   }
 }
 
-test('[RF-MEMORY-013] [RF-MEMORY-014] consentimiento, cifrado y recuperación de un proyecto en otro esquema de nous_test', async () => {
+test('[RF-MEMORY-013] [RF-MEMORY-014] [RF-SENTINEL-022] consentimiento, cifrado y recuperación de un proyecto en otro esquema de nous_test', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   test.setTimeout(90000);
   const run = createTestRun('nous-backup-');
@@ -153,6 +153,32 @@ test('[RF-MEMORY-013] [RF-MEMORY-014] consentimiento, cifrado y recuperación de
     if (!registration.ok || !registration.value.project) throw new Error('Falta el proyecto centinela.');
     const expected = registration.value.project;
     expect(expected.name).toBe(basename(project));
+    // Una nota terminada en «token:», aunque después se corrigiera, impedía todas las copias.
+    const revised = await page.evaluate(async (projectId) => {
+      const content = {
+        title: 'Gestor de token:',
+        body: 'Falta decidir quién guarda el token:',
+        context: 'Pagos con password:',
+        alternatives: 'Ninguna',
+        validUntil: null,
+      };
+      const created = await window.nous.notes.change({
+        action: 'create',
+        projectId,
+        kind: 'decision',
+        content,
+        consultationId: null,
+      });
+      if (!created.ok) throw Error(created.error.message);
+      return window.nous.notes.change({
+        action: 'revise',
+        projectId,
+        id: created.value.id,
+        expectedVersion: 1,
+        content: { ...content, body: 'Lo guarda el servidor' },
+      });
+    }, expected.id);
+    expect(revised.ok).toBe(true);
     await app.evaluate(({ dialog }, dir) => {
       dialog.showOpenDialog = (() =>
         Promise.resolve({ canceled: false, filePaths: [dir] })) as typeof dialog.showOpenDialog;

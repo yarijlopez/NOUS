@@ -164,13 +164,11 @@ export class ProjectNotesService {
     private readonly time: Clock & IdGenerator = { now: Date.now, newId: randomUUID },
   ) {}
 
-  // Se comprueba cada campo por separado, antes de escapar el JSON, incluidos los motivos.
-  private unsafe(note: Stored) {
-    return note.revisions.some((rev) =>
-      [rev.reason, ...Object.values(rev.content)].some(
-        (s) => s !== null && this.detector.redact(s).findings.length !== 0,
-      ),
-    );
+  // Se comprueba cada campo nuevo por separado, antes de escapar el JSON, incluido el motivo. Lo ya guardado no se
+  // vuelve a juzgar: una regla nueva del detector no debe dejar ilegibles los apuntes ni impedir archivarlos.
+  private unsafe({ action, reason, content }: Revision) {
+    const fields = action === 'archive' || action === 'reject' ? [] : Object.values(content);
+    return [reason, ...fields].some((s) => s !== null && this.detector.redact(s).findings.length !== 0);
   }
 
   private async load(projectId: string, includeSources: boolean) {
@@ -181,7 +179,7 @@ export class ProjectNotesService {
       (row && row.schemaVersion !== 1) ||
       !parsed.success ||
       new Set(parsed.data.map((n) => n.id.toLowerCase())).size !== parsed.data.length ||
-      parsed.data.some((n) => n.projectId !== projectId || !consistent(n) || this.unsafe(n))
+      parsed.data.some((n) => n.projectId !== projectId || !consistent(n))
     )
       throw new DamagedRecord();
     // Se valida y proyecta una referencia mínima. No se guarda la salida del agente ni la pregunta.
@@ -203,10 +201,17 @@ export class ProjectNotesService {
     return { notes: parsed.data, sources };
   }
 
+  // Las notas que pueden llegar a un agente sí se filtran de nuevo, con las reglas actuales.
+  private async loadForAgents(projectId: string) {
+    const { notes } = await this.load(projectId, false);
+    if (notes.some((note) => this.unsafe(current(note)))) throw new DamagedRecord();
+    return notes;
+  }
+
   /** RF-CORTEX-005. La lista omite el texto, el historial y las fuentes de las notas. */
   async choices(projectId: string, correlation: string): Promise<Result<NoteChoice[]>> {
     try {
-      const { notes } = await this.load(projectId, false);
+      const notes = await this.loadForAgents(projectId);
       const today = new Date(this.time.now()).toISOString().slice(0, 10);
       return ok(notes.filter((n) => view(n, today).state === 'vigente').map(choice));
     } catch (e) {
@@ -221,7 +226,7 @@ export class ProjectNotesService {
   ): Promise<Result<ConsultationNote | undefined>> {
     if (!ref) return ok(undefined);
     try {
-      const { notes } = await this.load(projectId, false);
+      const notes = await this.loadForAgents(projectId);
       const note = notes.find((n) => n.id === ref.id);
       const today = new Date(this.time.now()).toISOString().slice(0, 10);
       if (!note || current(note).version !== ref.version || view(note, today).state !== 'vigente')
@@ -388,7 +393,7 @@ export class ProjectNotesService {
       };
       const next = storedNoteSchema.parse({ ...note, revisions: [...note.revisions, revision] });
       if (!consistent(next)) throw new DamagedRecord();
-      if (this.unsafe(next))
+      if (this.unsafe(revision))
         return fail('E-POLICY', 'Retira los posibles secretos antes de guardar la nota.', correlation);
       if (note.procedure && action === 'approve') {
         if (!activate || !(await activate(view(structuredClone(note), today))))

@@ -126,7 +126,7 @@ export class ManualBackupService {
               ...(password ? { PGPASSWORD: password } : {}),
             },
           }),
-        containsSecret: (text) => detector.redact(text).findings.length > 0,
+        containsSecret: (content) => detector.containsSecret(content),
       });
       stage = 'encryption';
       const { data, schemaVersion, postgresVersion, pgDumpVersion, auditMaxSeq } = snapshot;

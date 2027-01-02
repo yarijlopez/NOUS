@@ -2,12 +2,23 @@
 // Se aplica antes de persistir registros, auditoría y evidencias, y antes de exportar o enviar datos.
 // Combina patrones de formatos conocidos, patrones configurables validados y valores conocidos
 // (credenciales que NOUS ha descifrado y registrado para su redacción exacta).
+import {
+  ASSIGNMENT,
+  ENV_DEFAULT,
+  ENV_LINE,
+  isCredential,
+  isLiteral,
+  isNumericCredential,
+  isSensitiveName,
+} from './secret-assignment';
 
 export interface SecretRule {
   readonly id: string;
   readonly pattern: RegExp;
   /** Grupo cuyo contenido se redacta; 0 = toda la coincidencia. */
   readonly group: number;
+  /** Descarta las coincidencias que son código o texto corriente. */
+  readonly accept?: (match: RegExpExecArray) => boolean;
 }
 
 export interface Finding {
@@ -20,8 +31,6 @@ export interface RedactionResult {
   readonly text: string;
   readonly findings: readonly Finding[];
 }
-
-const KEYWORDS = String.raw`password|passwd|pwd|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|access[_-]?key|private[_-]?key|pgpassword|authorization`;
 
 /** Patrones de formatos conocidos. El orden importa: los más específicos primero. */
 export const BUILTIN_RULES: readonly SecretRule[] = [
@@ -36,7 +45,8 @@ export const BUILTIN_RULES: readonly SecretRule[] = [
     pattern: /\b(?:gh[pousr]_[A-Za-z0-9]{36,255}|github_pat_[A-Za-z0-9_]{22,255})\b/g,
     group: 0,
   },
-  { id: 'clave_api_sk', pattern: /\bsk-[A-Za-z0-9_-]{20,}/g, group: 0 },
+  { id: 'clave_api_sk', pattern: /\b(?:sk-|[rs]k_(?:live|test)_)[A-Za-z0-9_-]{20,}/g, group: 0 },
+  { id: 'gitlab_token', pattern: /\bglpat-[A-Za-z0-9_-]{20,}/g, group: 0 },
   { id: 'google_api_key', pattern: /\bAIza[0-9A-Za-z_-]{35}\b/g, group: 0 },
   { id: 'slack_token', pattern: /\bxox[abprs]-[A-Za-z0-9-]{10,}/g, group: 0 },
   {
@@ -48,25 +58,26 @@ export const BUILTIN_RULES: readonly SecretRule[] = [
     id: 'cabecera_auth',
     pattern: /\bauthorization["']?\s*[:=]\s*["']?((?:basic|bearer|token)\s+[^\s,"';}]+)/gi,
     group: 1,
+    accept: ([, value = '']) => isLiteral(value.replace(/^\w+\s+/, '')),
   },
   { id: 'bearer', pattern: /\b[Bb]earer\s+([A-Za-z0-9._~+/-]{16,}=*)/g, group: 1 },
   {
     id: 'cadena_conexion',
-    pattern: /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^:\s/@'"]+:([^@\s'"]+)@/g,
+    // Longitudes acotadas: con miles de direcciones seguidas, el tiempo crecía con el cuadrado.
+    pattern: /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^:\s/@'"]{1,200}:([^@\s'"]{1,500})@/g,
     group: 1,
+    // `http://localhost:3000/@modulo` lleva un puerto y una ruta, no una contraseña.
+    accept: ([, value = '']) =>
+      value.startsWith('[REDACTADO:') || (isLiteral(value) && !/^\d{1,5}\//.test(value)),
   },
-  {
-    id: 'clave_valor',
-    pattern: new RegExp(
-      String.raw`(["']?)\b(?:${KEYWORDS})\b\1\s*[:=]\s*("[^"\r\n]+"|'[^'\r\n]+'|[^\s,;&"'}\]]+)`,
-      'gi',
-    ),
-    group: 2,
-  },
+  { id: 'clave_valor', pattern: ENV_LINE, group: 4, accept: isCredential },
+  { id: 'clave_valor', pattern: ASSIGNMENT, group: 4, accept: isCredential },
+  { id: 'clave_valor', pattern: ENV_DEFAULT, group: 4, accept: isCredential },
 ];
 
 /** Nombres de campo cuyo valor se redacta siempre en objetos estructurados. */
-const SENSITIVE_KEY = new RegExp(String.raw`^(?:${KEYWORDS}|credential|credentials|cookie|set-cookie)$`, 'i');
+const isSensitiveKey = (key: string) =>
+  isSensitiveName(key) || /^(?:credentials?|cookie|set-cookie)$/i.test(key);
 
 export const MIN_KNOWN_SECRET_LENGTH = 8;
 const MAX_CUSTOM_PATTERN_LENGTH = 200;
@@ -141,7 +152,7 @@ export class SecretDetector {
       for (const m of text.matchAll(rule.pattern)) {
         const whole = m[0];
         const part = rule.group === 0 ? whole : m[rule.group];
-        if (part === undefined || part.length === 0) continue;
+        if (part === undefined || part.length === 0 || rule.accept?.(m) === false) continue;
         const offset = rule.group === 0 ? 0 : whole.lastIndexOf(part);
         const start = (m.index ?? 0) + offset;
 
@@ -181,6 +192,26 @@ export class SecretDetector {
     return { text: out, findings: merged };
   }
 
+  /** ¿Hay algún secreto en este contenido? Cada texto se comprueba por separado, igual que al guardarlo. */
+  containsSecret(content: unknown): boolean {
+    const texts: string[] = [];
+    const pending: [item: unknown, name: string][] = [[content, '']];
+    for (let next = pending.pop(); next; next = pending.pop()) {
+      const [item, name] = next;
+      // Un nombre sensible alcanza también a los números y a lo que haya en sus listas y objetos.
+      if (name && typeof item === 'string' && isLiteral(item)) return true;
+      if (name && typeof item === 'number' && isNumericCredential(name, String(item))) return true;
+      if (typeof item === 'string') texts.push(item);
+      else if (item !== null && typeof item === 'object')
+        for (const [key, value] of Object.entries(item)) {
+          texts.push(key);
+          pending.push([value, isSensitiveKey(key) ? key : name]);
+        }
+    }
+    // El carácter nulo impide que una regla una dos textos distintos.
+    return this.redact(texts.join('\n\0\n')).findings.length > 0;
+  }
+
   /** Redacta un valor estructurado (registros, detalles de auditoría) sin mutar el original. */
   redactValue(value: unknown, depth = 0): unknown {
     if (depth > 12) return '[REDACTADO:profundidad]';
@@ -190,7 +221,7 @@ export class SecretDetector {
       const out: Record<string, unknown> = {};
       for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
         out[k] =
-          SENSITIVE_KEY.test(k) && v !== null && v !== undefined && v !== ''
+          isSensitiveKey(k) && v !== null && v !== undefined && v !== ''
             ? '[REDACTADO:campo_sensible]'
             : this.redactValue(v, depth + 1);
       }

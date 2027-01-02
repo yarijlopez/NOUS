@@ -31,7 +31,7 @@ function setup() {
     environmentRoot: 'C:\\ejemplo',
     runtimePassword: vi.fn(async () => password),
     childEnv: (value) => (value ? { PGPASSWORD: value } : {}),
-    containsSecret: (text) => text.includes('reservado'),
+    containsSecret: (content) => JSON.stringify(content).includes('reservado'),
   };
   const run = vi.fn(async (tool: string, args: string[], env: Record<string, string>, input?: Buffer) => {
     expect(JSON.stringify(args)).not.toContain(password);
@@ -101,6 +101,33 @@ describe('[RF-MEMORY-013] volcado por instantánea con PostgreSQL y ejecutables 
     await expect(readDump(options, '00000003-0000022D-1', run)).rejects.toMatchObject({
       reason: 'sensitive',
     });
+  });
+  it('[RF-SENTINEL-022] revisa cada dato por separado, tal como se guardó', async () => {
+    const { options, run } = setup();
+    const notes = { body: 'Línea\ncon "comillas", tab\t y C:\\ruta. Uso de token:', context: 'pagos' };
+    const field = JSON.stringify(notes).replaceAll('\\', '\\\\');
+    const sql = [
+      'COPY t_ejemplo1.projects (id, name) FROM stdin;',
+      '1\tdos\\tpartes',
+      '2\t\\N',
+      '\\.',
+      '',
+      'COPY t_ejemplo1.settings (key, value) FROM stdin;',
+      'notas\t' + field,
+      'rota\t{sin cerrar',
+      '\\.',
+      'COPY t_ejemplo1.audit_log (id) FROM stdin;',
+      '\\.',
+      'COPY t_ejemplo1.schema_migrations (id) FROM stdin;',
+      '\\.',
+    ].join('\r\n');
+    const containsSecret = vi.fn(() => false);
+    run.mockResolvedValueOnce(Buffer.from('PGDMP')).mockResolvedValueOnce(Buffer.from(sql));
+    await readDump({ ...options, containsSecret }, '00000003-0000022D-1', run);
+    expect(containsSecret).toHaveBeenCalledExactlyOnceWith([
+      expect.stringContaining('COPY t_ejemplo1.settings'),
+      ...['1', 'dos\tpartes', '2', 'N', 'notas', notes, 'rota', '{sin cerrar'],
+    ]);
   });
   it('rechaza archivos que no contienen las tablas mínimas', async () => {
     const { options, run } = setup();
