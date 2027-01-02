@@ -328,8 +328,13 @@ test('[RF-STUDIO-009] [RF-PROJ-003] cambiar de proyecto no mezcla ramas ni desca
       dialog.showOpenDialog = (() =>
         Promise.resolve({ canceled: false, filePaths: [dir] })) as typeof dialog.showOpenDialog;
     }, dir);
-    await page.getByTestId('register-project').click();
-    await expect(page.getByTestId('sidebar-projects').getByText(basename(dir))).toBeVisible();
+    // projects.pickAndRegister admite 2 órdenes por segundo: si el tercero llega antes, se pide otra vez.
+    await expect(async () => {
+      await page.getByTestId('register-project').click();
+      await expect(page.getByTestId('sidebar-projects').getByText(basename(dir))).toBeVisible({
+        timeout: 2_000,
+      });
+    }).toPass({ timeout: 15_000 });
     await expect(page.locator('[data-project]').filter({ hasText: 'rama-' + name })).toHaveCount(1);
   }
   await page.getByTestId('refresh-git').click();
