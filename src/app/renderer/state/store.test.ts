@@ -62,7 +62,7 @@ describe('preferencias de interfaz', () => {
     expect(getStoreStateForTests().prefsPersisted).toBe(true);
   });
 
-  it('[RF-STUDIO-012] un E-RATE se reintenta sin avisar; sin base, se indica que el cambio solo dura la sesión', async () => {
+  it('[RF-STUDIO-012] un E-RATE se reintenta sin avisar; sin base, se indica que el cambio no se ha guardado', async () => {
     let limited = true;
     respond = () => (limited ? fail('E-RATE') : { ok: true, value: DEFAULT_PREFERENCES });
     actions.setPref('movimiento', 'reducido');
@@ -415,6 +415,101 @@ describe('consistencia del estado frente a respuestas tardías', () => {
     await Promise.all([actions.init(), actions.init()]);
     expect(get).toHaveBeenCalledTimes(1);
   });
+
+  // PostgreSQL simulado: todo lo que depende de él falla mientras está caído.
+  async function withDatabase(initially: 'disponible' | 'no_disponible') {
+    let database = initially;
+    let seq = 0;
+    let listener: (b: { seq: number; events: unknown[] }) => void = () => undefined;
+    const saved: Record<string, unknown> = { tema: 'oscuro' };
+    const read = <T>(value: () => T) =>
+      vi.fn(() => (database === 'disponible' ? okv(value()) : Promise.resolve(fail('E-DB'))));
+    const projects = read(() => list('A'));
+    const run = { id: 'r1', projectId: 'A', state: 'completada' };
+    const runs = { list: read(() => [run]), get: read(() => ({ run })) };
+    Object.assign(nous(), {
+      events: {
+        subscribe: (l: typeof listener) => {
+          listener = l;
+          return () => undefined;
+        },
+      },
+      system: {
+        getInfo: () => okv({}),
+        getStatus: () => okv({ database: { state: database } }),
+      },
+      projects: { list: projects },
+      agents: { list: read(() => [{ slug: 'codex' }]) },
+      runs,
+      preferences: {
+        get: read(() => ({ ...DEFAULT_PREFERENCES, ...saved })),
+        set: (key: string, value: unknown) => read(() => (saved[key] = value))(),
+      },
+    });
+    const status = async (state: typeof database) => {
+      database = state;
+      listener({ seq: ++seq, events: [{ type: 'system.status', status: { database: { state } } }] });
+      await vi.advanceTimersByTimeAsync(1000);
+    };
+    await actions.init();
+    return { status, saved, projects, runs, fall: () => (database = 'no_disponible') };
+  }
+
+  it('[RF-SENTINEL-016] [RNF-AVAIL-003] si PostgreSQL arranca después que NOUS, se carga todo sin reiniciar', async () => {
+    const { status, saved, projects } = await withDatabase('no_disponible');
+    expect(getStoreStateForTests().projectsError?.code).toBe('E-DB');
+    actions.setView('agentes');
+    await status('no_disponible');
+    expect(getStoreStateForTests().prefsPersisted).toBe(false);
+    await status('disponible');
+    const s = getStoreStateForTests();
+    expect(s.projectsError).toBeNull();
+    expect(s.projects?.activeProjectId).toBe('A');
+    expect(s.agents).toHaveLength(1);
+    // Llega lo que estaba guardado y se guarda lo que se cambió mientras tanto.
+    expect(s.prefs).toMatchObject({ tema: 'oscuro', vista: 'agentes' });
+    expect(saved).toEqual({ tema: 'oscuro', vista: 'agentes' });
+    expect(s.prefsPersisted).toBe(true);
+    const reads = projects.mock.calls.length;
+    await status('disponible');
+    expect(projects.mock.calls.length).toBe(reads);
+  });
+
+  it('[RF-SENTINEL-016] [RNF-AVAIL-003] tras una caída se recupera, también si fue tan breve que ningún sondeo la vio', async () => {
+    const { status, saved, projects, fall } = await withDatabase('disponible');
+    await status('disponible');
+    await status('no_disponible');
+    const reads = projects.mock.calls.length;
+    await status('disponible');
+    expect(projects.mock.calls.length).toBe(reads + 1);
+    fall();
+    actions.setPref('tema', 'claro');
+    await actions.refreshProjects();
+    expect(getStoreStateForTests().projectsError?.code).toBe('E-DB');
+    await status('disponible');
+    expect(getStoreStateForTests().projectsError).toBeNull();
+    expect(getStoreStateForTests().prefs.tema).toBe('claro');
+    expect(saved['tema']).toBe('claro');
+  });
+
+  it.each([
+    ['la lista de ejecuciones', () => actions.refreshRuns()],
+    ['el detalle de una ejecución', () => actions.loadRun('r1')],
+  ])(
+    '[RF-SENTINEL-016] [RNF-AVAIL-003] si la caída solo impidió leer %s, se lee después',
+    async (_, read) => {
+      const { status, runs, fall } = await withDatabase('disponible');
+      await status('disponible');
+      fall();
+      expect(await read()).toBe('E-DB');
+      const before = [runs.list.mock.calls.length, runs.get.mock.calls.length] as const;
+      await status('disponible');
+      const after = [runs.list.mock.calls.length, runs.get.mock.calls.length];
+      expect(after).toEqual([before[0] + 1, before[1] + 1]);
+      await status('disponible');
+      expect([runs.list.mock.calls.length, runs.get.mock.calls.length]).toEqual(after);
+    },
+  );
 
   it('[RF-STUDIO-002] un salto en la secuencia de eventos vuelve a consultar el estado por IPC', async () => {
     let listener: (b: { seq: number; events: unknown[] }) => void = () => undefined;

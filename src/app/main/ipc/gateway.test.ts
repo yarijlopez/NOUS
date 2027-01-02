@@ -6,7 +6,7 @@ import {
   type SensitiveAction,
 } from '../../../modules/sentinel/public';
 import { ok, type Result } from '../../../shared/kernel/result';
-import { createIpcGateway, type GatewayAuditEntry } from './gateway';
+import { createIpcGateway, type GatewayAuditEntry, type GatewayDeps } from './gateway';
 import type { SenderFacts } from './sender';
 
 type FakeEvent = SenderFacts;
@@ -14,6 +14,7 @@ type Listener = (event: FakeEvent, ...args: unknown[]) => Promise<unknown>;
 
 function setup(
   handler: (input: { n: number }) => Result<{ doubled: number }> = (i) => ok({ doubled: i.n * 2 }),
+  databaseFailure?: GatewayDeps<FakeEvent>['databaseFailure'],
 ) {
   const listeners = new Map<string, Listener>();
   const audit: GatewayAuditEntry[] = [];
@@ -25,6 +26,7 @@ function setup(
     audit: (e) => audit.push(e),
     now: () => 0,
     newCorrelationId: () => `c${++id}`,
+    ...(databaseFailure ? { databaseFailure } : {}),
   });
   gateway.register({
     channel: 'system.getInfo',
@@ -81,6 +83,29 @@ describe('gateway IPC', () => {
       expect(r.error.code).toBe('E-CRASH');
       expect(JSON.stringify(r)).not.toContain('secreto');
     }
+  });
+
+  it('[RNF-AVAIL-003] [RF-SENTINEL-016] distingue PostgreSQL caído de un fallo interno', async () => {
+    let message = 'conexión perdida';
+    const calls: unknown[] = [];
+    const { call, audit } = setup(
+      () => {
+        throw new Error(message);
+      },
+      (error, origin) => {
+        calls.push(origin);
+        return (error as Error).message === 'conexión perdida' ? 'PostgreSQL no responde.' : null;
+      },
+    );
+    expect(await call(trusted, { n: 1 })).toMatchObject({
+      ok: false,
+      error: { code: 'E-DB', message: 'PostgreSQL no responde.', correlationId: 'c1' },
+    });
+    expect(calls).toEqual([{ channel: 'system.getInfo', correlationId: 'c1' }]);
+    expect(audit).toEqual([]);
+    message = 'otro';
+    expect(await call(trusted, { n: 1 })).toMatchObject({ ok: false, error: { code: 'E-CRASH' } });
+    expect(audit.map((a) => a.event)).toEqual(['fallo_interno']);
   });
 
   it('[RF-SENTINEL-003] valida también la salida', async () => {

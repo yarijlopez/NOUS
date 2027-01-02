@@ -75,6 +75,11 @@ export interface GatewayDeps<E> {
   readonly confirmations?: ConfirmationConsumer;
   /** Barrera de salida: true si el valor contiene un secreto conocido; la respuesta se bloquea (RF-SENTINEL-001). */
   readonly containsSecret?: (serialized: string) => boolean;
+  /** Mensaje para la usuaria si la excepción se debe a que PostgreSQL no responde; si no, null. */
+  readonly databaseFailure?: (
+    error: unknown,
+    call: { readonly channel: string; readonly correlationId: string },
+  ) => string | null;
 }
 
 export interface IpcGateway {
@@ -154,7 +159,9 @@ export function createIpcGateway<E>(deps: GatewayDeps<E>): IpcGateway {
             );
           }
           return result;
-        } catch {
+        } catch (error) {
+          const outage = deps.databaseFailure?.(error, { channel: def.channel, correlationId });
+          if (outage) return fail('E-DB', outage, correlationId);
           // Las excepciones no cruzan la frontera; el detalle queda en main (pendiente: registro de Sentinel).
           deps.audit({ event: 'fallo_interno', channel: def.channel, correlationId });
           return fail('E-CRASH', 'Fallo inesperado en NOUS. La operación no se completó.', correlationId);

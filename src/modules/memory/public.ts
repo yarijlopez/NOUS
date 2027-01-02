@@ -39,7 +39,12 @@ export {
   type MemoryHandle,
   type SchemaInfo,
 } from './infrastructure/memory-service';
-export { createPool, SCHEMA_PATTERN, type ConnectionSettings } from './infrastructure/postgres/connection';
+export {
+  connectionFailure,
+  createPool,
+  SCHEMA_PATTERN,
+  type ConnectionSettings,
+} from './infrastructure/postgres/connection';
 export { readDatabaseFacts } from './infrastructure/postgres/facts';
 export {
   isDestructive,

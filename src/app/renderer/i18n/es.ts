@@ -421,7 +421,7 @@ export const es = {
   'config.movimiento.reducido': 'Reducido',
   'config.movimiento.completo': 'Completo',
   'config.persistidas': 'Idioma: español. Las preferencias se conservan entre sesiones.',
-  'config.soloSesion': 'Sin base de datos: los cambios solo duran esta sesión.',
+  'config.soloSesion': 'Sin base de datos: los cambios aún no se han guardado.',
   'config.ritmo': 'Ritmo de los agentes simulados',
   'config.ritmo.demostracion': 'Demostración (ciclo de 12 + 4 + 12 s)',
   'config.ritmo.rapida': 'Rápida',

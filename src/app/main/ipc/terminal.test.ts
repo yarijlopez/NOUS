@@ -44,10 +44,11 @@ function fixture() {
       handlers.set(def.channel, def);
     },
   };
+  const activeProject = vi.fn(async () => 'a');
   const rt = {
     booted: Promise.resolve(),
     core: () => ({
-      preferences: { activeProject: async () => 'a' },
+      preferences: { activeProject },
       projects: { get: async () => ({ path: 'C:\\Taller' }) },
     }),
   } as unknown as Runtime;
@@ -60,7 +61,7 @@ function fixture() {
     expect(mocks.fork).toHaveBeenCalledOnce();
     return { opening };
   };
-  return { bridge, child, wc, gate, start, launch };
+  return { bridge, child, wc, gate, start, launch, activeProject };
 }
 describe('Terminal personal y ciclo de la ventana', () => {
   beforeEach(() => {
@@ -112,6 +113,15 @@ describe('Terminal personal y ciclo de la ventana', () => {
     hold.resolve(undefined);
     await previous;
     expect((await opening)?.ok).toBe(false);
+    expect(mocks.fork).not.toHaveBeenCalled();
+    expect(wc.eventNames()).toHaveLength(0);
+  });
+  it('[RNF-AVAIL-003] si PostgreSQL no responde, no culpa a la carpeta ni al intérprete', async () => {
+    const { launch, wc, activeProject } = fixture();
+    const lost = new Error('Connection terminated unexpectedly');
+    activeProject.mockRejectedValueOnce(lost).mockRejectedValueOnce(new Error('otro fallo'));
+    await expect(launch()).rejects.toBe(lost);
+    expect(await launch()).toMatchObject({ ok: false, error: { code: 'E-PTY' } });
     expect(mocks.fork).not.toHaveBeenCalled();
     expect(wc.eventNames()).toHaveLength(0);
   });

@@ -16,7 +16,7 @@ import {
   SimulationOrchestrator,
   type RunActivity,
 } from '../../modules/core/public';
-import { openMemory, type MemoryHandle } from '../../modules/memory/public';
+import { connectionFailure, openMemory, type MemoryHandle } from '../../modules/memory/public';
 import { AgentHostClient, AgentRegistry, DEMO_PHASE_MS } from '../../modules/nexus/public';
 import {
   AuditService,
@@ -53,6 +53,8 @@ import { TempManager } from './services/temp-manager';
 export const STATUS_POLL_MS = 10_000;
 /** Semilla fija del entorno de pruebas para que las demostraciones sean reproducibles (RF-NEXUS-018). */
 export const TEST_SIMULATION_SEED = 73189;
+const DATABASE_LOST =
+  'PostgreSQL ha dejado de responder. NOUS volverá a conectarse en cuanto esté disponible. Si estabas guardando algo, comprueba entonces si se guardó.';
 
 export interface Composition {
   readonly trusted: { windowIds: Set<number>; origins: string[] };
@@ -372,10 +374,15 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
     };
   }
 
+  let publishing: Promise<void> | null = null;
+  const publishStatus = () =>
+    (publishing ??= status()
+      .then((current) => events.publish({ type: 'system.status', status: current }))
+      .finally(() => (publishing = null)));
   const poll = setInterval(() => {
     void (async () => {
       if (!core && db.retry) await tryOpen();
-      events.publish({ type: 'system.status', status: await status() });
+      await publishStatus();
     })();
   }, STATUS_POLL_MS);
   poll.unref();
@@ -417,6 +424,14 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
     newCorrelationId: () => randomUUID(),
     confirmations,
     containsSecret: (s) => detector.containsKnownSecret(s),
+    databaseFailure(error, call) {
+      const cause = connectionFailure(error);
+      if (!cause) return null;
+      log('error', 'memoria.conexion_perdida', { cause, ...call });
+      // Los indicadores lo muestran enseguida, sin esperar al siguiente sondeo.
+      void publishStatus();
+      return DATABASE_LOST;
+    },
   });
 
   const runtime: Runtime = {

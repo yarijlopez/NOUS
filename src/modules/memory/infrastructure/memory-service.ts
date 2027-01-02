@@ -11,7 +11,7 @@ import type {
   SettingsRepository,
 } from '../application/ports';
 import { readDiskMark } from './disk-mark';
-import { createPool } from './postgres/connection';
+import { connectionFailure, createPool } from './postgres/connection';
 import { loadMigrations, readAppliedMigrations, type MigrationFile } from './postgres/migrations';
 import { createTestSchema, migrateWithGuard, verifyPool, type GuardContext } from './postgres/operations';
 import {
@@ -61,11 +61,8 @@ export type MemoryOpenError =
 
 function classify(e: unknown): 'sin_conexion' | 'autenticacion' | 'otro' {
   const code = (e as { code?: string } | null)?.code;
-  if (code === 'ECONNREFUSED' || code === 'ETIMEDOUT' || code === 'ENOTFOUND' || code === '57P03')
-    return 'sin_conexion';
   if (code === '28P01' || code === '28000') return 'autenticacion';
-  if (e instanceof Error && /timeout/i.test(e.message)) return 'sin_conexion';
-  return 'otro';
+  return connectionFailure(e) ? 'sin_conexion' : 'otro';
 }
 
 const PG_ERROR: Record<'sin_conexion' | 'autenticacion', string> = {

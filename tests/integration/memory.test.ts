@@ -7,7 +7,12 @@ import { afterAll, beforeAll, describe, expect, inject, it } from 'vitest';
 import { loadHistory, openJournal } from '../../src/app/main/services/consultation-journal';
 import { initialBudget, loadBudget } from '../../src/app/main/services/project-budget';
 import { ProjectRegistry, runConsultation } from '../../src/modules/core/public';
-import { guardConnection, loadMigrations, migrateWithGuard } from '../../src/modules/memory/public';
+import {
+  connectionFailure,
+  guardConnection,
+  loadMigrations,
+  migrateWithGuard,
+} from '../../src/modules/memory/public';
 import { readAppliedMigrations } from '../../src/modules/memory/infrastructure/postgres/migrations';
 import {
   createAgentRepository,
@@ -423,6 +428,22 @@ describe.skipIf(!creds)(`Memory sobre nous_test${creds ? '' : ` (omitida: ${reas
     await settings.setGlobal('ui.tema', 'claro', 1, 'usuaria_ipc', new Date());
     const rows = await settings.getGlobal(['ui.tema']);
     expect(rows.map((r) => r.value)).toEqual(['claro']);
+  });
+
+  it('[RNF-AVAIL-003] [RF-SENTINEL-016] perder la conexión en plena transacción no derriba el proceso y se reconoce', async () => {
+    const client = await t.runtime.connect();
+    const lost = Promise.withResolvers<Error>();
+    client.once('end', () => lost.resolve(new Error('end')));
+    await client.query('BEGIN');
+    const own = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+    // El mismo rol puede terminar sus propias conexiones: es lo que ven al detenerse el servicio.
+    await t.runtime.query('SELECT pg_terminate_backend($1)', [own.rows[0]?.pid]);
+    await lost.promise;
+    const failure = await client.query('SELECT 1').catch((e: unknown) => e);
+    client.release();
+    expect(connectionFailure(failure)).not.toBeNull();
+    // El grupo de conexiones descarta la perdida y abre otra.
+    expect((await t.runtime.query('SELECT 1 AS n')).rows).toEqual([{ n: 1 }]);
   });
 
   it('[RF-MEMORY-001] EnvironmentGuard rechaza la base de pruebas si se configura otro entorno', async () => {

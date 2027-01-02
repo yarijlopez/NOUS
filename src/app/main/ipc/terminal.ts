@@ -6,6 +6,7 @@ import { IpcChannel } from '../../../shared/contracts/ipc/channels';
 import { PTY_PORT_CHANNEL } from '../../../shared/contracts/ipc/terminal';
 import { shellIdSchema, shellInfoSchema, terminalSize } from '../../../shared/contracts/terminal/protocol';
 import { fail, ok } from '../../../shared/kernel/result';
+import { connectionFailure } from '../../../modules/memory/public';
 import type { Runtime } from '../runtime';
 import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
@@ -91,7 +92,8 @@ export function registerTerminal(gateway: IpcGateway, rt: Runtime, gate: Project
           }
           return ok({ id });
         });
-      } catch {
+      } catch (error) {
+        if (connectionFailure(error)) throw error;
         return fail(
           'E-PTY',
           'No se pudo abrir la consola protegida. Comprueba la carpeta, el intérprete y el límite de ocho sesiones.',

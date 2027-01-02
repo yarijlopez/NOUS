@@ -1,6 +1,6 @@
 // Store de Studio (ARCHITECTURE §23.2) con useSyncExternalStore. El estado de ejecuciones y proyectos procede siempre
 // de main (respuestas y eventos); el renderer no lo anticipa. Solo las preferencias de interfaz se aplican al instante
-// y después se persisten (RF-STUDIO-012); si la base no está disponible quedan en esta sesión y se avisa.
+// y después se persisten (RF-STUDIO-012); si la base no está disponible, se avisa y se guardan cuando vuelve.
 import { useSyncExternalStore } from 'react';
 import type {
   AgentView,
@@ -254,8 +254,16 @@ function onBatch(batch: EventBatch): void {
   lastSeq = batch.seq;
   if (gap) resync();
   const patch: Mutable<Partial<AppState>> = {};
+  const previous = state.status?.database.state;
   for (const e of batch.events) applyEvent(state, e, patch);
   if (Object.keys(patch).length > 0) set(patch);
+  // PostgreSQL responde de nuevo: se pide lo que no se pudo leer o guardar (RF-SENTINEL-016, criterio 2).
+  if (patch.status?.database.state === 'disponible') {
+    schedulePrefs();
+    const restored = previous !== undefined && previous !== 'disponible';
+    if (restored || !prefsLoaded || state.projectsError || state.agents.length === 0 || runsUnread)
+      void actions.sync();
+  }
   // Un cambio de estado de la ejecución visible recarga su historial de transiciones desde main.
   const current = state.currentRunId;
   if (current && batch.events.some((e) => e.type === 'run.state' && e.run.id === current))
@@ -297,23 +305,31 @@ async function flushPrefs(): Promise<void> {
   prefLastFlush = Date.now();
   dirtyPrefs.delete(key);
   let limited = false;
+  let unavailable = false;
   try {
     const r = await api().preferences.set(key, state.prefs[key]);
     if (r.ok) set({ prefsPersisted: true });
-    else if (r.error.code === 'E-DB') set({ prefsPersisted: false });
-    else if (r.error.code === 'E-RATE') {
+    else if (r.error.code === 'E-DB') {
+      // Se guarda cuando la base vuelva a responder, salvo que entretanto haya cambiado otra vez.
+      dirtyPrefs.add(key);
+      unavailable = true;
+      set({ prefsPersisted: false });
+    } else if (r.error.code === 'E-RATE') {
       dirtyPrefs.add(key);
       limited = true;
     } else set({ notice: fromError(r.error) });
   } finally {
     prefFlushing = false;
   }
-  schedulePrefs(limited ? PREF_RETRY_MS : undefined);
+  if (!unavailable) schedulePrefs(limited ? PREF_RETRY_MS : undefined);
 }
 
 /* init() en curso: StrictMode (desarrollo) monta dos veces y dos lecturas solapadas de las preferencias podrían
  * deshacer un cambio de la usuaria (revisión GIT-07, 10). */
 let initializing: Promise<void> | null = null;
+let syncing: Promise<void> | null = null;
+/* La base no respondió al pedir las ejecuciones o su detalle: se piden de nuevo cuando vuelve. */
+let runsUnread = false;
 /* Generación de las consultas de ejecuciones y de detalle: solo se aplica la respuesta de la petición más reciente,
  * y cambiar de proyecto invalida las que estén en curso (A → B → A incluido; revisión GIT-07, 2). */
 let runsGen = 0;
@@ -364,11 +380,26 @@ export const actions = {
     unsubscribe ??= api().events.subscribe(onBatch);
     const info = await api().system.getInfo();
     if (info.ok) set({ info: info.value });
-    const prefs = await api().preferences.get();
-    if (prefs.ok) set((st) => ({ prefs: keepTouched(prefs.value, st.prefs), prefsPersisted: true }));
-    prefsLoaded = true;
-    touchedPrefs.clear();
+    await actions.sync();
+  },
+
+  /** Lee todo lo que depende de la base: al iniciar y cuando PostgreSQL vuelve a responder. */
+  sync(): Promise<void> {
+    syncing ??= actions.readAll().finally(() => (syncing = null));
+    return syncing;
+  },
+
+  async readAll(): Promise<void> {
+    if (!prefsLoaded) {
+      const prefs = await api().preferences.get();
+      if (prefs.ok) {
+        set((st) => ({ prefs: keepTouched(prefs.value, st.prefs), prefsPersisted: true }));
+        prefsLoaded = true;
+        touchedPrefs.clear();
+      }
+    }
     await Promise.all([actions.refreshStatus(), actions.refreshProjects(), actions.refreshAgents()]);
+    runsUnread = false;
     await actions.refreshRuns();
   },
 
@@ -401,7 +432,10 @@ export const actions = {
     }
     const gen = ++runsGen;
     const r = await api().runs.list(id);
-    if (!r.ok) return r.error.code;
+    if (!r.ok) {
+      runsUnread ||= r.error.code === 'E-DB';
+      return r.error.code;
+    }
     // Una respuesta superada por otra consulta o por un cambio de proyecto se descarta (RF-STUDIO-009).
     if (gen !== runsGen || activeProjectId() !== id) return null;
     const runs = r.value;
@@ -416,7 +450,10 @@ export const actions = {
     if (!projectId) return null;
     const gen = ++detailGen;
     const r = await api().runs.get({ projectId, runId });
-    if (!r.ok) return r.error.code;
+    if (!r.ok) {
+      runsUnread ||= r.error.code === 'E-DB';
+      return r.error.code;
+    }
     if (gen === detailGen && activeProjectId() === projectId)
       set((s) => ({ runDetail: r.value, currentRunId: runId, log: s.currentRunId === runId ? s.log : [] }));
     return null;
@@ -544,6 +581,8 @@ export function resetStoreForTests(): void {
   touchedPrefs.clear();
   prefsLoaded = false;
   initializing = null;
+  syncing = null;
+  runsUnread = false;
   lastSeq = 0;
   if (resyncTimer) clearTimeout(resyncTimer);
   resyncTimer = null;

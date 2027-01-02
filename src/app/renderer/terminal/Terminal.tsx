@@ -108,6 +108,11 @@ export default function TerminalView({ dock, project, review }: Props) {
   const { full, visible, toggle } = dock;
   const version = useStore((s) => s.info?.appVersion ?? '');
   const [catalog, setCatalog] = useState<TerminalCatalog>();
+  const missing = !catalog;
+  // Solo cuenta si está disponible: durante una caída, cada fallo publica otra comprobación y no se dejaría de pedir.
+  const checked = useStore((s) =>
+    missing && s.status?.database.state === 'disponible' ? s.status.database.checkedAt : undefined,
+  );
   const [problem, report] = useState('');
   const [branch, setBranch] = useState('Consultando Git…');
   const [tabs, setTabs] = useState<Tab[]>([]);
@@ -138,8 +143,9 @@ export default function TerminalView({ dock, project, review }: Props) {
     showHelp('');
     highlight(false);
   }, []);
+  // Mientras falte, se pide otra vez cuando una comprobación encuentra PostgreSQL: pudo fallar por una caída.
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || !missing) return;
     let live = true;
     void window.nous.terminal.catalog(projectId).then((r) => {
       if (!live) return;
@@ -149,6 +155,7 @@ export default function TerminalView({ dock, project, review }: Props) {
       }
       const catalog = r.value;
       setCatalog(catalog);
+      report('');
       const first = catalog.shells.find((s) => s.available);
       if (!first) {
         report('No hay consolas disponibles.');
@@ -163,7 +170,7 @@ export default function TerminalView({ dock, project, review }: Props) {
     return () => {
       live = false;
     };
-  }, [projectId]);
+  }, [projectId, missing, checked]);
   useEffect(() => {
     if (!projectId || !visible) return;
     return requestGit(projectId, (git) =>
