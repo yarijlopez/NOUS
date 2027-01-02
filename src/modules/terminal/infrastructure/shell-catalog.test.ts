@@ -35,6 +35,11 @@ describe('[RF-TERMINAL-002] detección de shells en Windows', () => {
     expect(Object.keys(env).filter((name) => name.startsWith('NOUS_'))).toEqual([]);
     expect(env['USERPROFILE']).toBe(fake.USERPROFILE);
   });
+  it('[RF-TERMINAL-007] hereda la ubicación de nvm, sin la que sus órdenes fallan dentro de NOUS', () => {
+    const nvm = { NVM_HOME: 'C:\\Users\\Ejemplo\\nvm', NVM_SYMLINK: 'C:\\nvm4w\\nodejs' };
+    expect(terminalEnvironment({ ...fake, ...nvm })).toMatchObject(nvm);
+    expect(terminalEnvironment(fake)).not.toHaveProperty('NVM_HOME');
+  });
   it('[RF-TERMINAL-006] rechaza rutas relativas, de red y protegidas', async () => {
     for (const invalid of ['..\\externo', '\\\\red\\compartido', 'C:\\Windows']) {
       expect(await validateTerminalDirectory(invalid, fake)).toBe(false);

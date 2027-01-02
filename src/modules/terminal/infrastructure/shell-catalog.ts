@@ -35,6 +35,9 @@ export function terminalEnvironment(base: Env): Record<string, string> {
       'ALLUSERSPROFILE',
       'TEMP',
       'TMP',
+      // nvm para Windows localiza con ellas su configuración. Solo contienen rutas.
+      'NVM_HOME',
+      'NVM_SYMLINK',
     ],
   });
 }
