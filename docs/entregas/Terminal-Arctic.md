@@ -24,7 +24,7 @@ El bloqueo de proyecto se mantiene hasta recibir la salida del proceso auxiliar,
 
 Al cerrar NOUS con consolas abiertas, una consulta o una demostración en curso, un diálogo nativo indica qué se detendrá. La opción predeterminada es Cancelar. Si el proceso de la interfaz se cae, la ventana se vuelve a cargar sola. Si se cae de nuevo en menos de un minuto, NOUS pregunta antes de reintentarlo. Si falla al dibujar una vista, un mensaje permite volver a cargar NOUS en el Centro de control. Abrir NOUS cuando ya está en marcha trae su ventana al frente, también si estaba minimizada.
 
-Windows saca los programas de Microsoft Store del Job de la sesión. Con el PowerShell 7 de la tienda, al cerrar la pestaña o NOUS terminan la consola y los programas que corren en ella. Los que tienen su propia ventana, visible u oculta (`Start-Process -WindowStyle Hidden`), siguen en marcha, como en Windows Terminal. Es una desviación de RF-TERMINAL-003 y RF-TERMINAL-011 pendiente de aceptación personal. Con los demás intérpretes y con PowerShell 7 instalado por MSI o Scoop, que NOUS prefiere si están, también se cierran esos programas.
+Windows saca los programas de Microsoft Store del Job de la sesión. Con el PowerShell 7 de la tienda, al cerrar la pestaña o NOUS terminan la consola y los programas que corren en ella. Los que tienen su propia ventana, visible u oculta (`Start-Process -WindowStyle Hidden`), siguen en marcha, como en Windows Terminal. Es una desviación de RF-TERMINAL-003 y RF-TERMINAL-011, aceptada por la usuaria (2027-01-01). Con los demás intérpretes y con PowerShell 7 instalado por MSI o Scoop, que NOUS prefiere si están, también se cierran esos programas.
 
 ## Límites por entrega
 
