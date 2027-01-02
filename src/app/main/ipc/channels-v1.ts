@@ -629,6 +629,7 @@ export function registerChannels(gateway: IpcGateway, rt: Runtime, detector: Sec
     },
   });
   return {
+    ongoing: () => ({ consoles: terminal.openCount(), consultation: advisor.active() }),
     async dispose() {
       await Promise.all([advisor.dispose(), terminal.dispose()]);
     },

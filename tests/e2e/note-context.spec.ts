@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-CORTEX-005] [RF-MEMORY-002] [RF-SENTINEL-017] Nueva tarea exige elegir la nota y rechaza referencias ajenas o caducadas por una edición', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
@@ -145,6 +145,6 @@ test('[RF-CORTEX-005] [RF-MEMORY-002] [RF-SENTINEL-017] Nueva tarea exige elegir
     });
     expect(foreign).toMatchObject({ ok: false, error: { code: 'E-CONFLICT' } });
   } finally {
-    await cleanupAll([() => app?.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

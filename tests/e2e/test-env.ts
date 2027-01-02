@@ -23,6 +23,15 @@ export async function keepInFront(app: ElectronApplication): Promise<void> {
   });
 }
 
+/** Cierra NOUS y acepta su aviso si quedan consolas o una demostración en curso. */
+export async function closeApp(app: ElectronApplication | null | undefined): Promise<void> {
+  await app?.evaluate(({ dialog }) => {
+    dialog.showMessageBox = (() =>
+      Promise.resolve({ response: 1, checkboxChecked: false })) as unknown as typeof dialog.showMessageBox;
+  });
+  await app?.close();
+}
+
 /** ¿Existe la marca de entorno de nous_test? Sin ella, la aplicación arranca en modo degradado. */
 /**
  * Ejecuta todos los pasos de limpieza aunque alguno falle. Si fallan varios, informa de todos con un

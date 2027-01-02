@@ -3,7 +3,7 @@ import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { UtilityProcess } from 'electron';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-TERMINAL-003] [RF-TERMINAL-006] [RF-STUDIO-009] [VT-13] la caída de una consola libera su árbol y permite otra sesión sin repetir órdenes', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
@@ -108,6 +108,6 @@ test('[RF-TERMINAL-003] [RF-TERMINAL-006] [RF-STUDIO-009] [VT-13] la caída de u
       .toBe(true);
     expect(errors).toEqual([]);
   } finally {
-    await cleanupAll([() => app.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

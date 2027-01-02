@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { join } from 'node:path';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from '../e2e/test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from '../e2e/test-env';
 // BM-05. Prueba reproducible de presión sobre el transporte sin persistir la salida.
 type Probe = { maxGapMs: number; frames: number; last: number; running: boolean };
 type ProbedWindow = Window & { __bm05: Probe };
@@ -127,6 +127,6 @@ test('[RNF-PERF-005] [BM-05] carga sintética de 100 MiB en ConPTY y xterm de St
     await t.getByRole('button', { name: 'Cerrar sesión' }).click();
     await expect(rows).toHaveCount(0);
   } finally {
-    await cleanupAll([() => app.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

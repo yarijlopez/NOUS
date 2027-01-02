@@ -14,7 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta la selección al cambiar de commit', async () => {
   test.setTimeout(150000);
@@ -361,6 +361,6 @@ test('[RF-PROJ-010] [RF-PROJ-014] coteja con HEAD por consentimiento y descarta 
       disposeDestination();
     }
   } finally {
-    await cleanupAll([() => app.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

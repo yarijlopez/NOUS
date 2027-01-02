@@ -7,7 +7,15 @@ import { basename, join } from 'node:path';
 import { guardConnection, TEST_SCHEMA_PATTERN } from '../../src/modules/memory/public';
 import { buildChildEnv } from '../../src/modules/sentinel/public';
 import { openTestSchema } from '../support/pg-schema';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO, testCredentials } from './test-env';
+import {
+  cleanupAll,
+  closeApp,
+  createTestRun,
+  keepInFront,
+  provisioned,
+  REPO,
+  testCredentials,
+} from './test-env';
 
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
@@ -184,12 +192,12 @@ test('[RF-MEMORY-013] [RF-MEMORY-014] consentimiento, cifrado y recuperación de
     const archive = await readArchive(app, readFileSync(join(folder, files[0] ?? '')), run.schema);
     const fields = extractProject(archive, run.schema, run.root);
     expect(fields.slice(0, 3)).toEqual([expected.id, expected.name, expected.path]);
-    await app.close();
+    await closeApp(app);
     app = undefined;
     await restoreProject(fields, run.schema);
   } finally {
     await cleanupAll([
-      () => app?.close(),
+      () => closeApp(app),
       () => run.dispose(),
       () => rmSync(folder, { recursive: true, force: true }),
     ]);

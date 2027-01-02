@@ -9,7 +9,7 @@ import {
 } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, REPO, type TestRun } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, REPO, type TestRun } from './test-env';
 
 let app: ElectronApplication;
 let page: Page;
@@ -25,7 +25,7 @@ test.beforeAll(async () => {
 });
 
 // La limpieza del esquema se hace aunque falle el cierre de Electron (revisión GIT-07, hallazgo 12).
-test.afterAll(() => cleanupAll([() => app?.close(), () => run?.dispose()]));
+test.afterAll(() => cleanupAll([() => closeApp(app), () => run?.dispose()]));
 
 const VIEWS = [
   'Centro de control',

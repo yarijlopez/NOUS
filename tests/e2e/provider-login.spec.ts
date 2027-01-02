@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-NEXUS-004] [RNF-TEST-002] Agentes distingue sesión y aislamiento sin iniciar proveedores en test', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
@@ -41,6 +41,6 @@ test('[RF-NEXUS-004] [RNF-TEST-002] Agentes distingue sesión y aislamiento sin 
     });
     expect(reply).toMatchObject({ ok: false, error: { code: 'E-POLICY' } });
   } finally {
-    await cleanupAll([() => app.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

@@ -99,7 +99,7 @@ export class SimulationOrchestrator {
    * los turnos de la primera (revisión GIT-07, hallazgo 9). Studio ya lo muestra; `main` lo impone.
    */
   async start(req: StartSimulation, correlationId: string): Promise<Result<RunRecord>> {
-    if (this.#starting || this.#live.size > 0)
+    if (this.active)
       return fail(
         'E-CONFLICT',
         'Ya hay una demostración en curso. Termínala o cancélala antes de iniciar otra.',
@@ -157,6 +157,10 @@ export class SimulationOrchestrator {
       })
       .catch((e: unknown) => this.#report('simulacion.fallo_sin_registrar', e));
     return ok(run);
+  }
+
+  get active(): boolean {
+    return this.#starting || this.#live.size > 0;
   }
 
   hasLiveProject(projectId: string): boolean {

@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-PROJ-001] cancelar el selector conserva el registro y el proyecto activo', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
@@ -46,6 +46,6 @@ test('[RF-PROJ-001] cancelar el selector conserva el registro y el proyecto acti
     await expect(page.locator('[data-project="Alfa"]')).toHaveAttribute('data-active', 'true');
     await expect(page.getByTestId('active-project')).toContainText('Alfa');
   } finally {
-    await cleanupAll([() => app?.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

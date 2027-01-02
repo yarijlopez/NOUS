@@ -7,7 +7,14 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { cpus, release, totalmem, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from '../e2e/test-env';
+import {
+  cleanupAll,
+  closeApp as close,
+  createTestRun,
+  keepInFront,
+  provisioned,
+  REPO,
+} from '../e2e/test-env';
 
 const run = createTestRun('nous-bench-');
 const projectDir = mkdtempSync(join(tmpdir(), 'nous-proyecto-bench-'));
@@ -32,7 +39,7 @@ interface Launch {
 // Toda aplicación lanzada queda registrada hasta que su cierre se confirma: si un cierre falla, afterAll lo reintenta.
 const openApps = new Set<ElectronApplication>();
 async function closeApp(app: ElectronApplication): Promise<void> {
-  await app.close();
+  await close(app);
   openApps.delete(app);
 }
 

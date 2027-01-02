@@ -121,6 +121,7 @@ export function registerTerminal(gateway: IpcGateway, rt: Runtime, gate: Project
   });
   return {
     busy: (project: string) => pty.busy(project),
+    openCount: () => pty.openCount(),
     dispose: () => pty.dispose(),
   };
 }

@@ -21,7 +21,12 @@ import { fail, ok } from '../../../shared/kernel/result';
 import type { Runtime } from '../runtime';
 import { AdvisorHost } from '../hosts/advisor-host';
 import { registerProviderLogin } from './provider-login';
-import { bindAdvisorWindow, registerCancellation, type ActiveOperation } from './advisor-lifetime';
+import {
+  bindAdvisorWindow,
+  consulting,
+  registerCancellation,
+  type ActiveOperation,
+} from './advisor-lifetime';
 import type { IpcGateway } from './gateway';
 import type { ProjectGate } from '../services/project-gate';
 import {
@@ -387,6 +392,7 @@ export function registerConsultations(
   });
   return {
     busy: (project: string) => running.has(project),
+    active: () => consulting(running),
     usesNote: (project: string, id: string) => running.get(project)?.noteId === id,
     async dispose() {
       closing = true;

@@ -21,6 +21,8 @@ Si el proceso auxiliar deja de responder y se cierra su canal, la consola se mar
 
 El bloqueo de proyecto se mantiene hasta recibir la salida del proceso auxiliar, incluso si falló al abrir. Una recarga, la destrucción de la ventana o la caída del proceso de interfaz cancelan la apertura pendiente o cierran la sesión vinculada. Al recargar se conserva el proyecto seleccionado. El búfer de la consola se pierde.
 
+Al cerrar NOUS con consolas abiertas, una consulta o una demostración en curso, un diálogo nativo indica qué se detendrá. La opción predeterminada es Cancelar. Si el proceso de la interfaz se cae, la ventana se vuelve a cargar sola. Si se cae de nuevo en menos de un minuto, NOUS pregunta antes de reintentarlo. Si falla al dibujar una vista, un mensaje permite volver a cargar NOUS en el Centro de control. Abrir NOUS cuando ya está en marcha trae su ventana al frente, también si estaba minimizada.
+
 ## Límites por entrega
 
 | Bloque | Evidencia y alcance |

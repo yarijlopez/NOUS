@@ -1,7 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-MODE-004] [RF-PROJ-010] [RF-CORTEX-009] [RF-MEMORY-002] respeta la confirmación y aísla el límite entre dos proyectos', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
@@ -132,6 +132,6 @@ test('[RF-MODE-004] [RF-PROJ-010] [RF-CORTEX-009] [RF-MEMORY-002] respeta la con
     await page.getByTestId('sidebar-projects').getByRole('button', { name: 'Alfa' }).click();
     await expect(daily).toHaveValue('800');
   } finally {
-    await cleanupAll([() => app.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

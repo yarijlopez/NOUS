@@ -16,6 +16,10 @@ export interface ActiveOperation {
   done: Promise<void>;
 }
 
+/** Un inicio de sesión reserva el proyecto igual que una consulta, pero no lo es. */
+export const consulting = (running: ReadonlyMap<string, ActiveOperation>) =>
+  [...running.values()].some((operation) => !operation.login);
+
 export function registerCancellation(gateway: IpcGateway, running: Map<string, ActiveOperation>) {
   gateway.register({
     channel: IpcChannel.consultCancel,

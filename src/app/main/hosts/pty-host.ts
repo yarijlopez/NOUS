@@ -52,6 +52,11 @@ export class PtyHost {
     return [...this.#sessions.values()].some((s) => s.projectId === projectId);
   }
 
+  /** Consolas abiertas o abriéndose, sin contar las que ya se están cerrando. */
+  openCount() {
+    return [...this.#sessions.values()].filter((s) => !s.closing).length;
+  }
+
   canTransfer(id: string) {
     return this.#sessions.get(id)?.closing === false;
   }

@@ -42,6 +42,7 @@ import { registerBackup } from './ipc/backup';
 import { ManualBackupService } from './services/manual-backup';
 import { registerChannels } from './ipc/channels-v1';
 import { toRunView, type CoreServices, type Runtime } from './runtime';
+import type { OngoingWork } from './window';
 import { isTrustedSender, type TrustedSenders } from './ipc/sender';
 import { EventHub } from './services/event-hub';
 import { PreferencesService } from './services/preferences';
@@ -56,6 +57,7 @@ export const TEST_SIMULATION_SEED = 73189;
 export interface Composition {
   readonly trusted: { windowIds: Set<number>; origins: string[] };
   readonly runtime: Runtime;
+  ongoing(): OngoingWork;
   shutdown(): Promise<void>;
 }
 
@@ -448,6 +450,7 @@ export function compose(environment: EnvironmentSelection, origins: string[]): C
   return {
     trusted,
     runtime,
+    ongoing: () => ({ ...sessions.ongoing(), demo: core?.orchestrator.active ?? false }),
     async shutdown() {
       clearInterval(poll);
       await sessions.dispose();

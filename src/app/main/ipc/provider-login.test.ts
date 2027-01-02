@@ -8,7 +8,7 @@ import type { Runtime } from '../runtime';
 import { createIpcGateway } from './gateway';
 import type { SenderFacts } from './sender';
 import { registerProviderLogin } from './provider-login';
-import { registerCancellation, type ActiveOperation } from './advisor-lifetime';
+import { consulting, registerCancellation, type ActiveOperation } from './advisor-lifetime';
 
 const fromId = vi.hoisted(() => vi.fn());
 vi.mock('electron', () => ({ webContents: { fromId } }));
@@ -158,6 +158,17 @@ describe.runIf(process.platform === 'win32')('Acceso oficial con proveedor simul
     expect(await result).toMatchObject({ ok: false });
     expect(running.size).toBe(0);
     expect(JSON.stringify(audit.mock.calls)).not.toContain('identificador-sintetico');
+  });
+  it('[RF-TERMINAL-011] al cerrar NOUS, un inicio de sesión en curso no se anuncia como una consulta', () => {
+    const query: ActiveOperation = {
+      controller: new AbortController(),
+      windowId: 1,
+      frame: 'a',
+      done: Promise.resolve(),
+    };
+    const running = new Map<string, ActiveOperation>([['alfa', { ...query, login: 'codex' }]]);
+    expect(consulting(running)).toBe(false);
+    expect(consulting(running.set('beta', query))).toBe(true);
   });
   it('[RF-NEXUS-004] devuelve el diagnóstico sin enviar la autorización a la vista', async () => {
     const { call, login, owner } = fixture();

@@ -31,6 +31,9 @@ export const es = {
   'lateral.entorno': 'Entorno',
   'lateral.pie': 'Entorno: {entorno} · v{version}',
   'aviso.cerrar': 'Cerrar aviso',
+  'fallo.titulo': 'La interfaz ha fallado',
+  'fallo.detalle': 'Lo que ya estaba guardado se conserva. Si había consolas abiertas, se han cerrado.',
+  'fallo.recargar': 'Volver a cargar',
   cargando: 'Cargando',
 
   // Indicadores de la barra superior (RF-STUDIO-011)

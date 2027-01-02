@@ -6,7 +6,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 const SHOTS = join(REPO, 'out', 'capturas');
 const BENCH = join(REPO, 'out', 'benchmarks');
@@ -64,7 +64,7 @@ test.skip(!provisioned, 'nous_test no está aprovisionada: ejecuta tools/db/prov
 // Esquema t_<ejecución> (EnvironmentGuard destructiva) y raíz, aunque falle el cierre o el borrado anterior.
 test.afterAll(() =>
   cleanupAll([
-    () => app?.close(),
+    () => closeApp(app),
     () => rmSync(projectDir, { recursive: true, force: true }),
     () => run.dispose(),
   ]),
@@ -105,7 +105,7 @@ test('[RF-PROJ-001] [RF-STUDIO-003] [RF-STUDIO-009] [RF-STUDIO-012] Demostració
     )
     .toBe('proyectos');
 
-  await app?.close();
+  await closeApp(app);
   app = null;
   await launch();
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

@@ -9,6 +9,7 @@ import { openMemory } from '../../src/modules/memory/public';
 import { MIGRATIONS_DIR, testEnvironmentRoot } from '../support/pg-schema';
 import {
   cleanupAll,
+  closeApp,
   createTestRun,
   keepInFront,
   provisioned,
@@ -113,7 +114,7 @@ test('[RF-CORE-009] [RF-CORTEX-011] [RF-CORTEX-014] [RF-MEMORY-002] [RF-STUDIO-0
       if (!r.ok || !r.value.activeProjectId) throw Error('Sin proyecto.');
       return r.value.activeProjectId;
     });
-    await app.close();
+    await closeApp(app);
     app = undefined;
     await simulate(run, id);
 
@@ -178,6 +179,6 @@ test('[RF-CORE-009] [RF-CORTEX-011] [RF-CORTEX-014] [RF-MEMORY-002] [RF-STUDIO-0
     await expect(reviewed).toBeVisible();
     await expect(interrupted).toHaveCount(0);
   } finally {
-    await cleanupAll([() => app?.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

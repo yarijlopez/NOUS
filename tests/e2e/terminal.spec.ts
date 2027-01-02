@@ -2,7 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanupAll, createTestRun, keepInFront, provisioned, REPO } from './test-env';
+import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
 test('[RF-MEMORY-002] [RF-TERMINAL-003] [RF-TERMINAL-004] [RF-TERMINAL-005] [RF-TERMINAL-013] Studio conserva sesiones entre panel y módulo, y redacta la vista previa', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
@@ -179,6 +179,6 @@ test('[RF-MEMORY-002] [RF-TERMINAL-003] [RF-TERMINAL-004] [RF-TERMINAL-005] [RF-
       throw error;
     }
   } finally {
-    await cleanupAll([() => app.close(), () => run.dispose()]);
+    await cleanupAll([() => closeApp(app), () => run.dispose()]);
   }
 });

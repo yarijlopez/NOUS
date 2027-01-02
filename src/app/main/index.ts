@@ -1,6 +1,6 @@
 // Arranque de main: entorno, esquema propio, endurecimiento, raíz de composición y ventana.
 import { join } from 'node:path';
-import { app, net, session } from 'electron';
+import { app, BrowserWindow, net, session } from 'electron';
 import { compose } from './composition-root';
 import { localDataDirectory } from './adapters/platform';
 import { selectEnvironment } from './environment';
@@ -9,7 +9,7 @@ import { buildCsp, inlineScriptHashes } from './security/csp';
 import { guardWebContents, hardenSession } from './security/hardening';
 import { registerAppSchemePrivileges, serveRendererFromAppScheme } from './security/register-protocol';
 import { originOf } from './ipc/sender';
-import { createMainWindow } from './window';
+import { bringToFront, createMainWindow, superviseWindow } from './window';
 
 const environment = selectEnvironment({
   isPackaged: app.isPackaged,
@@ -53,10 +53,15 @@ if (!app.requestSingleInstanceLock()) {
       devTools: !app.isPackaged,
     });
     composition.trusted.windowIds.add(window.webContents.id);
+    superviseWindow(window, {
+      ongoing: composition.ongoing,
+      onCrash: (reason, exitCode) =>
+        composition.runtime.log('error', 'ventana.interfaz_caida', { reason, exitCode }),
+    });
     window.on('closed', () => composition.trusted.windowIds.clear());
     void window.loadURL(devUrl ?? `${APP_ORIGIN}/index.html`);
   });
 
-  app.on('second-instance', () => undefined);
+  app.on('second-instance', () => BrowserWindow.getAllWindows().forEach(bringToFront));
   app.on('window-all-closed', () => app.quit());
 }
