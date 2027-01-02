@@ -33,8 +33,8 @@ function close(code: number): void {
     port?.postMessage({ type: 'exit', code });
     port?.close();
   } finally {
-    // ConPTY se cierra con el Job del host. No invocamos kill() de node-pty, que en
-    // algunas versiones usa fork y enumeración de PID. La sesión no se reutiliza.
+    // ConPTY se cierra con el Job del host o, si la consola no entra en él, con el propio host. No invocamos
+    // kill() de node-pty, que en algunas versiones usa fork y enumeración de PID. La sesión no se reutiliza.
     setImmediate(() => process.exit(0));
   }
 }
@@ -102,7 +102,10 @@ async function open(request: PtyOpen, channel: MessagePortMain) {
   const shell = await resolveShell(request.shell, process.env);
   if (!shell) return fail('shell');
   try {
-    await protectPtyHost();
+    // Con una consola que no entra en el Job, este solo cortaría ConPTY antes de tiempo. Sin él, al terminar el host,
+    // también si se cae, ConPTY cierra la consola y los programas que corren en ella. Los que tienen su propia ventana,
+    // visible u oculta, siguen como en Windows Terminal.
+    if (shell.staysInJob) await protectPtyHost();
   } catch {
     return fail('job');
   }

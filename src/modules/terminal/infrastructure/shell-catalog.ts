@@ -1,6 +1,6 @@
 // RF-TERMINAL-002, CT-E-11. Nunca se busca en el directorio del proyecto ni se ejecuta
 // el primer resultado de PATH. Solo se exponen identificadores y disponibilidad.
-import { stat } from 'node:fs/promises';
+import { readlink, stat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import type { ShellId, ShellInfo } from '../../../shared/contracts/terminal/protocol';
 import { buildChildEnv, defaultProtectedLocations, PathGuard } from '../../sentinel/public';
@@ -42,6 +42,12 @@ export function terminalEnvironment(base: Env): Record<string, string> {
   });
 }
 
+// PowerShell 7 de Microsoft Store se instala con un alias que Node sabe leer, pero no seguir (stat da EACCES): se
+// comprueba e inicia el programa al que apunta. Solo vale PowerShell, con el código de su editor y dentro de la
+// carpeta que Windows reserva a la tienda.
+const STORE_ALIAS = 'Microsoft.PowerShell_8wekyb3d8bbwe\\pwsh.exe';
+const STORE_PWSH = /^WindowsApps\\Microsoft\.PowerShell_[^\\]+__8wekyb3d8bbwe\\pwsh\.exe$/i;
+
 function at(base: string | undefined, ...parts: string[]): string[] {
   return base && /^[a-z]:\\/i.test(base) ? [win32.join(base, ...parts)] : [];
 }
@@ -55,6 +61,8 @@ export function shellCandidates(id: ShellId, env: Env): string[] {
       return [
         ...at(programs, 'PowerShell', '7', 'pwsh.exe'),
         ...at(profile, 'scoop', 'apps', 'pwsh', 'current', 'pwsh.exe'),
+        // La última: es la única que Windows saca del Job de la sesión.
+        ...at(local, 'Microsoft', 'WindowsApps', STORE_ALIAS),
       ];
     case 'powershell':
       return at(env['SystemRoot'], 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -69,10 +77,21 @@ export function shellCandidates(id: ShellId, env: Env): string[] {
   }
 }
 
+async function locate(candidate: string, env: Env): Promise<{ file: string; store: boolean } | null> {
+  const store = candidate.endsWith(STORE_ALIAS);
+  const file = store ? await readlink(candidate).catch(() => '') : candidate;
+  if (store) {
+    const [programs] = at(env['ProgramFiles']);
+    if (!programs || !STORE_PWSH.test(win32.relative(programs, file))) return null;
+  }
+  return (await stat(file).catch(() => null))?.isFile() ? { file, store } : null;
+}
+
 export async function resolveShell(id: ShellId, base: Env) {
-  for (const file of shellCandidates(id, base)) {
-    const metadata = await stat(file).catch(() => null);
-    if (!metadata?.isFile()) continue;
+  for (const candidate of shellCandidates(id, base)) {
+    const found = await locate(candidate, base);
+    if (!found) continue;
+    const { file, store } = found;
     const env = terminalEnvironment(base);
     env['TERM'] = 'xterm-256color';
     env['COLORTERM'] = 'truecolor';
@@ -85,7 +104,8 @@ export async function resolveShell(id: ShellId, base: Env) {
       env['CHERE_INVOKING'] = '1';
       env['LANG'] = 'es_ES.UTF-8';
     }
-    return { file, args: [...SHELLS[id].args], env };
+    // Windows saca del Job de la sesión los programas de Microsoft Store y todo lo que abren.
+    return { file, args: [...SHELLS[id].args], env, staysInJob: !store };
   }
   return null;
 }
