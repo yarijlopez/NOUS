@@ -1,6 +1,8 @@
 // CT-T-03. Las cadenas OSC (título, hipervínculos, notificaciones, portapapeles),
 // DCS, SOS, PM y APC no llegan a xterm. El estado abarca fragmentos y nunca acumula
 // el contenido descartado. Se conservan CSI, colores y controles de cursor.
+// De sus formas de 8 bits solo se retira el inicio: Windows PowerShell 5.1 las produce al leer UTF-8 («”», «═»)
+// y nunca las cierra, así que descartar hasta el final dejaría la consola muda.
 const ESC = '\x1b';
 const BEL = '\x07';
 const ST = '\x9c';
@@ -31,7 +33,6 @@ export class OutputFilter {
       } else if (char === ESC || START_8.includes(char)) {
         output += chunk.slice(start, i);
         this.#escape = char === ESC;
-        this.#discard = !this.#escape;
         start = i + 1;
       } else if (this.#escape) {
         if (char.charCodeAt(0) < 32 || char === '\x7f') {

@@ -1,23 +1,31 @@
-import { _electron as electron, expect, test } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupAll, closeApp, createTestRun, keepInFront, provisioned, REPO } from './test-env';
 
-test('[RF-TERMINAL-001] [RF-TERMINAL-002] [RF-TERMINAL-006] [VT-13] abre los shells disponibles en la carpeta validada', async () => {
+/** Abre NOUS listo para registrar `dir` como proyecto. */
+async function ready(app: ElectronApplication, dir: string) {
+  const page = await app.firstWindow();
+  await keepInFront(app);
+  await page.waitForSelector('[data-view-title]');
+  await app.evaluate(({ dialog }, directory) => {
+    dialog.showOpenDialog = (() =>
+      Promise.resolve({ canceled: false, filePaths: [directory] })) as typeof dialog.showOpenDialog;
+  }, dir);
+  return page;
+}
+
+test('[RF-TERMINAL-001] [RF-TERMINAL-002] [RF-TERMINAL-006] [VT-13] abre los shells disponibles en la carpeta validada y sigue mostrando su salida tras leer un archivo UTF-8', async () => {
   test.skip(!provisioned, 'nous_test no está aprovisionada');
   test.setTimeout(105000);
   const run = createTestRun('nous-conpty-');
   const dir = join(run.root, 'mi proyecto');
   mkdirSync(dir);
+  // Windows PowerShell 5.1 convierte las comillas y los marcos en controles C1, que dejaban la consola muda.
+  writeFileSync(join(dir, 'LEEME.md'), 'Di “hola”.\n═══ 🐛 ←\n');
   const app = await electron.launch({ args: [REPO], env: run.env() });
   try {
-    const page = await app.firstWindow();
-    await keepInFront(app);
-    await page.waitForSelector('[data-view-title]');
-    await app.evaluate(({ dialog }, directory) => {
-      dialog.showOpenDialog = (() =>
-        Promise.resolve({ canceled: false, filePaths: [directory] })) as typeof dialog.showOpenDialog;
-    }, dir);
+    const page = await ready(app, dir);
     const result = await page.evaluate(async () => {
       const project = await window.nous.projects.pickAndRegister();
       if (!project.ok || !project.value.project) throw Error('No se registró el proyecto');
@@ -59,10 +67,10 @@ test('[RF-TERMINAL-001] [RF-TERMINAL-002] [RF-TERMINAL-006] [VT-13] abre los she
             api.write(id, { type: 'resize', cols: 106, rows: 26 });
             const command =
               shell.id === 'cmd'
-                ? 'cd & set /a 400+8 & echo resultado-408'
+                ? 'type LEEME.md & cd & set /a 400+8 & echo resultado-408'
                 : shell.id === 'git-bash'
-                  ? 'pwd && echo resultado-$((400+8))'
-                  : "pwd; 'resultado-' + (400+8)";
+                  ? 'cat LEEME.md && pwd && echo resultado-$((400+8))'
+                  : "cat LEEME.md; pwd; 'resultado-' + (400+8)";
             api.write(id, { type: 'input', data: command + '\r' });
           });
           passed.push(shell.id);
