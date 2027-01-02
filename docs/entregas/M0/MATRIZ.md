@@ -95,7 +95,7 @@ Total: 72 requisitos de M0, 56 de ellos con prueba. P1 verificables por prueba s
 | RNF-PORT-001 · Windows 11 como plataforma inicial | P1 | E2E | Verificado | Las 18 E2E pasan en Windows 11 (build 26300), sin omitidas |
 | RNF-PORT-002 · Preparación para macOS y Linux | P3 | Inspección | No aplicable todavía | Posterior al MVP |
 | RNF-PORT-003 · Rutas largas, Unicode y espacios | P1 | Integración | Verificado | Rutas largas, Unicode y espacios en PathGuard y al registrar, desregistrar y reactivar un proyecto en PostgreSQL |
-| RNF-ACC-001 · Conformidad de accesibilidad | P2 | E2E | Parcialmente verificado | Contraste ≥ 4,5:1 en ambos temas, ya también `warning` (OBS-M0-11). Foco, objetivos y tamaños en E2E. Sin analizador automático de accesibilidad (C1) |
+| RNF-ACC-001 · Conformidad de accesibilidad | P2 | E2E | Parcialmente verificado | Contraste ≥ 4,5:1 en ambos temas, ya también `warning` (OBS-M0-11) y el texto de la consola, salvo el que un programa atenúa. Foco, objetivos y tamaños en E2E. Sin analizador automático de accesibilidad (C1) |
 | RNF-ACC-002 · Operación completa por teclado | P1 | E2E | Verificado | Vistas, preferencias y demostración completa solo con teclado (E2E) |
 | RNF-ACC-003 · Equivalencia con movimiento reducido | P1 | E2E | Verificado | Las cuatro fases se anuncian en texto con movimiento reducido (E2E) |
 | RNF-OBS-001 · Registros estructurados con correlación | P1 | Integración | Verificado | Registros JSONL con correlación |

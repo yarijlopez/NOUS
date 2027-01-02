@@ -2,6 +2,10 @@
   background: transparent;
   overflow: hidden;
 }
+/* Texto invertido: al ajustar el contraste, xterm lo compara consigo mismo y lo deja gris. */
+#terminal .xterm .xterm-bg-257:not([class*='xterm-fg-']) {
+  color: var(--color-bg) !important;
+}
 .studio[data-dock='full'] {
   grid-template-rows: 57px 0 minmax(0, 1fr);
 }

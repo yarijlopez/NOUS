@@ -1,3 +1,10 @@
+import type { Terminal } from '@xterm/xterm';
+
+/** Parte interna de xterm 6.0.0 que `attach` necesita; terminal-contrast.spec.ts avisa si cambia. */
+interface Internals {
+  _core?: { _renderService?: { _renderer?: { value?: { _rowFactory?: { _document: Document } } } } };
+}
+
 // xterm 6 genera hojas para el tamaño de las celdas, colores y barra de desplazamiento.
 // documentOverride solo afecta a esta consola. Conservamos style-src 'self' y no
 // cambiamos el prototipo de Document ni los elementos de la aplicación.
@@ -26,7 +33,7 @@ export function terminalDocument() {
         return Node.prototype.appendChild.call(element, child) as T;
       };
     } else if (tag === 'span') {
-      // El renderer DOM usa setAttribute para los colores de 24 bits.
+      // El renderer DOM usa setAttribute para los colores de 24 bits y los que ajusta por contraste.
       element.setAttribute = (key, value) => {
         if (key !== 'style') {
           Element.prototype.setAttribute.call(element, key, value);
@@ -50,6 +57,11 @@ export function terminalDocument() {
   });
   return {
     proxy,
+    /** xterm crea las letras con el documento global: sin esto, la CSP bloquea sus colores. */
+    attach(term: Terminal) {
+      const rows = (term as unknown as Internals)._core?._renderService?._renderer?.value?._rowFactory;
+      if (rows) rows._document = proxy;
+    },
     dispose() {
       document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => !sheets.has(sheet));
       sheets.clear();

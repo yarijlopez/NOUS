@@ -31,10 +31,14 @@ type Props = {
   shellLabel: string;
 };
 function theme(dark: boolean) {
+  // Transparente para que se vea el panel. xterm usa estos tonos, los más desfavorables de los que quedan detrás del
+  // texto, para garantizar el contraste mínimo y para el texto invertido.
+  const background = dark ? '#0c1522' : '#d7e8f2';
   return {
-    background: dark ? '#0b111c' : '#f3faff',
+    background: background + '00',
     foreground: dark ? '#e6f2ff' : '#11283e',
     cursor: dark ? '#86d9ff' : '#065f91',
+    cursorAccent: background,
     selectionBackground: dark ? '#27496a' : '#bce4ff',
     red: dark ? '#ff8598' : '#b62e48',
     green: dark ? '#52dfb0' : '#006242',
@@ -42,6 +46,14 @@ function theme(dark: boolean) {
     cyan: dark ? '#82d8ff' : '#026897',
     blue: dark ? '#96adff' : '#2653ae',
     magenta: dark ? '#beaaff' : '#6438a8',
+    // Los vivos que xterm trae de serie son para fondo oscuro: en el tema claro apenas se veían.
+    brightBlack: dark ? '#899cb3' : '#4d667a',
+    brightRed: dark ? '#ff8598' : '#b62e48',
+    brightGreen: dark ? '#8ae234' : '#006242',
+    brightYellow: dark ? '#fce94f' : '#895400',
+    brightCyan: dark ? '#34e2e2' : '#026897',
+    brightBlue: dark ? '#729fcf' : '#2653ae',
+    brightMagenta: dark ? '#ad7fa8' : '#6438a8',
   };
 }
 export function Console({
@@ -82,7 +94,9 @@ export function Console({
       windowsPty: { backend: 'conpty' },
       reflowCursorLine: true,
       allowTransparency: true,
-      theme: { ...theme(document.documentElement.dataset.theme === 'dark'), background: '#00000000' },
+      theme: theme(document.documentElement.dataset.theme === 'dark'),
+      // A11Y-03, también con los colores que elige cada programa.
+      minimumContrastRatio: 4.5,
       documentOverride: styles.proxy,
       cursorBlink: false,
       linkHandler: { activate: () => undefined },
@@ -95,6 +109,7 @@ export function Console({
     term.loadAddon(fit);
     term.loadAddon(search);
     term.open(container);
+    styles.attach(term);
     let ended = false,
       closed = false,
       session = '',
@@ -205,7 +220,7 @@ export function Console({
     };
   }, [initial, projectId, shell]);
   useEffect(() => {
-    if (terminal.current) terminal.current.options.theme = { ...theme(dark), background: '#00000000' };
+    if (terminal.current) terminal.current.options.theme = theme(dark);
   }, [dark]);
   useEffect(() => {
     if (visible && active) terminal.current?.focus();
