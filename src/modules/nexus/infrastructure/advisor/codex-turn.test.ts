@@ -98,8 +98,8 @@ function fixture(events: unknown[], pre: unknown[] = preflight) {
     },
     async read() {
       if (!frames.length) throw new Failure('E-PROVIDER');
-      if (cancel) reading.resolve(undefined);
       const frame = frames.shift();
+      if (frame instanceof Promise) reading.resolve(undefined);
       return typeof frame === 'function' ? frame() : frame;
     },
     onCancel(handler) {
@@ -116,6 +116,25 @@ function fixture(events: unknown[], pre: unknown[] = preflight) {
 }
 
 describe('Hilo de texto de Codex', () => {
+  it.each([true, false])(
+    '[RF-SENTINEL-021] al cancelar entre aviso y respuesta solo interrumpe un turno validado (coincide %s)',
+    async (matches) => {
+      const pending = Promise.withResolvers<unknown>();
+      const notice = { method: 'turn/started', params: { threadId: ids.threadId, turn } };
+      const f = fixture([session, notice, pending.promise, ack, cancelled]);
+      const result = f.ask();
+      await f.reading;
+      const beforeCancel = f.sent.length;
+      await f.cancel();
+      await f.cancel();
+      expect(f.sent.at(-1)).toMatchObject({ method: 'turn/start' });
+      pending.resolve(matches ? started : { id: 7, result: { turn: { ...turn, id: 'otro' } } });
+      await expect(result).rejects.toMatchObject({ code: matches ? 'E-CANCELLED' : 'E-CONFIG' });
+      expect(f.sent.slice(beforeCancel)).toEqual(
+        matches ? [{ id: 8, method: 'turn/interrupt', params: ids }] : [],
+      );
+    },
+  );
   const skillsNotice =
     'Under-development features enabled: skip_host_skill_discovery. Under-development features are incomplete and may behave unpredictably. To suppress this warning, set `suppress_unstable_features_warning = true` in ' +
     profile.config +

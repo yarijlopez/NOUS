@@ -393,25 +393,38 @@ export class CodexProtocol {
     const block = usageBlock(this.quota);
     this.quota = undefined;
     if (block) throw block;
-    const result = z.object({ turn: started }).safeParse(await this.request('turn/start', input, scope));
-    requirePolicy(result.success);
-    const turnId = result.data.turn.id;
-    scope.bindTurn(turnId);
+    // turn/started puede llegar antes de la respuesta RPC. Conservar la
+    // cancelación durante el drenaje, sin dirigirla a un turno sin validar.
+    let pending = false;
+    this.pipe.onCancel(() => {
+      pending = true;
+    });
     try {
-      return await this.receive(scope, threadId, turnId);
+      const result = z.object({ turn: started }).safeParse(await this.request('turn/start', input, scope));
+      requirePolicy(result.success);
+      const turnId = result.data.turn.id;
+      scope.bindTurn(turnId);
+      return await this.receive(scope, threadId, turnId, pending);
     } finally {
       this.pipe.onCancel(() => undefined);
     }
   }
-  private async receive(scope: Scope, threadId: string, turnId: string): Promise<AdvisorReply> {
+  private async receive(
+    scope: Scope,
+    threadId: string,
+    turnId: string,
+    pending: boolean,
+  ): Promise<AdvisorReply> {
     let interrupt: number | undefined;
     let acknowledged = false;
     let interrupted = false;
-    this.pipe.onCancel(async () => {
+    const stop = async () => {
       if (interrupt !== undefined) return;
       interrupt = ++this.sequence;
       await this.pipe.send({ id: interrupt, method: 'turn/interrupt', params: { threadId, turnId } });
-    });
+    };
+    this.pipe.onCancel(stop);
+    if (pending) await stop();
     let counters: AdvisorUsage = { measurement: 'no_disponible', inputTokens: null, outputTokens: null };
     let text = '';
     for (;;) {

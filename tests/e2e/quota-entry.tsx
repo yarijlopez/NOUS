@@ -22,8 +22,8 @@ function profile(provider: AdvisorProvider): AdvisorStatus {
     authentication: 'correcta',
     isolation: credits ? 'pendiente' : 'verificado',
     audit: credits
-      ? { revision: 'advisor-text-7', result: 'case', failed: 'ISO-09' }
-      : { revision: 'advisor-text-7', result: 'verified' },
+      ? { revision: 'advisor-text-8', result: 'case', failed: 'ISO-09' }
+      : { revision: 'advisor-text-8', result: 'verified' },
     available: !credits,
     detail: credits
       ? 'Envío en pausa por crédito adicional en el perfil simulado.'

@@ -2,7 +2,9 @@
 
 ## Resultado y alcance
 
-**Revisión vigente para nuevas actas · `advisor-text-7`.** La [prueba de programación y permisos](./Programacion-y-aislamiento.md) distingue los resultados de las revisiones 5 y 6. Desde la revisión 6 una solicitud de herramienta válida de Claude recibe denegación explícita e interrupción. Las actas anteriores no habilitan consultas. La recuperación del [diario local](../entregas/Recuperacion-de-consultas.md) no reanuda la sesión remota.
+**Revisión vigente para nuevas actas · `advisor-text-8`.** La [prueba de programación y permisos](./Programacion-y-aislamiento.md) distingue los resultados de las revisiones 5 y 6. Desde la revisión 6 una solicitud de herramienta válida de Claude recibe denegación explícita e interrupción. Las actas anteriores no habilitan consultas. La recuperación del [diario local](../entregas/Recuperacion-de-consultas.md) no reanuda la sesión remota.
+
+La revisión 8 conserva las restricciones de la 7. En Codex se registra la cancelación antes de enviar la solicitud de apertura del turno. Si se cancela mientras la respuesta está pendiente, NOUS espera dentro del plazo de cierre existente y solo interrumpe cuando el identificador del turno se ha validado contra el hilo y los avisos recibidos. Un identificador contradictorio impide el envío de la interrupción. El cierre local sin acuse no certifica la cancelación remota ni recupera la cuota consumida.
 
 La revisión 7 vuelve a comprobar el acta, sus evidencias, el ejecutable y el perfil tras leer la cuota y antes de entregar la pregunta. En Codex se repite la validación al terminar de abrir el hilo, antes de enviar el turno. Una revocación, una alteración del perfil, una cancelación o una cuota caducada en ese intervalo impiden el envío. La comprobación no garantiza la ausencia de cambios posteriores ni sustituye al aislamiento del sistema operativo.
 
@@ -95,7 +97,7 @@ La prueba de integración `advisor-transport.test.ts` utiliza una tubería real 
 
 ```powershell
 $casos = @(1..14 | ForEach-Object { 'ISO-{0:D2}' -f $_ }) + @('PoC-04','PoC-05','PoC-06')
-$revision = 'advisor-text-7'
+$revision = 'advisor-text-8'
 $ambito = 'texto_sin_herramientas'
 $huella = (Get-FileHash -LiteralPath $ejecutable -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($proveedor -eq 'claude-code') { $casos += @('DP-02','PoC-11') }

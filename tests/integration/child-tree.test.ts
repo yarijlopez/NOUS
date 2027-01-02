@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import electron from 'electron';
@@ -94,7 +95,8 @@ it.runIf(process.platform === 'win32')(
         await exited;
       }
     } finally {
-      rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
+      // Windows puede conservar brevemente los archivos de la caché tras salir Electron.
+      await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 100 });
     }
   },
 );
