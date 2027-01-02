@@ -57,6 +57,8 @@ export const patchReviewText = {
   },
   applicationHelp:
     'Comprueba de nuevo la copia y el proyecto. Si hay diferencias, compara cada archivo con su versión anterior y posterior antes de resolverlo manualmente. No se repetirá la operación.',
+  applicationUnchanged:
+    'El proyecto sigue como estaba. Antes de intentarlo de nuevo, comprueba que sus archivos no sean de solo lectura ni estén abiertos en otro programa y que no haya operaciones de Git a medias.',
   applicationDone:
     'Los cambios están en tu copia de trabajo. Revísalos con git diff antes de preparar un commit.',
   copyHint:

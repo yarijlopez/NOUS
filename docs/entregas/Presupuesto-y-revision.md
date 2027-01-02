@@ -58,7 +58,7 @@ Las pruebas de integración en `tests/integration/memory.test.ts` verifican la r
 
 ## Propuestas de cambios
 
-El botón Revisar parche abre un revisor de texto con un proyecto activo. Admite un diff unificado de modificaciones a archivos de texto existentes. También se puede abrir desde una respuesta de IA que contenga un diff. La usuaria selecciona por archivo o por bloque. Preparar selección reconstruye los bloques aceptados y ajusta su numeración. Al cerrar se descarta el texto. Solo se audita el número de bloques preparados y el proyecto.
+El botón Revisar parche abre un revisor de texto con un proyecto activo. Admite un diff unificado de modificaciones a archivos de texto existentes, también código en carpetas como `auth/`, `[id]` o `(grupo)`. Quedan excluidos las claves y credenciales, `secrets/`, `node_modules` y los nombres que empiezan por punto. Tampoco admite los archivos de datos, ajustes o instrucciones que se llaman `auth`, `profile`, `agents`, `claude` o `codex`, o que están en una carpeta con ese nombre (`auth.json`, `AGENTS.md`, `agents/revisor.md`). También se puede abrir desde una respuesta de IA que contenga un diff. La usuaria selecciona por archivo o por bloque. Preparar selección reconstruye los bloques aceptados y ajusta su numeración. Al cerrar se descarta el texto. Solo se audita el número de bloques preparados y el proyecto.
 
 La preparación carece de permisos para escribir o ejecutar el parche. El proyecto de la prueba en Electron conserva el mismo contenido tras aceptar un bloque y rechazar otro.
 

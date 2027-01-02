@@ -1,10 +1,14 @@
 // VT-10. Git y archivos reales en un directorio desechable. Dobles de ventanas y Memory.
 import { spawnSync } from 'node:child_process';
 import {
+  chmodSync,
+  closeSync,
   existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -116,7 +120,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-async function setup() {
+async function setup(patch = text, selected = [2, 3]) {
   const state = { approve: () => true, afterWrite: () => {}, busy: false, active: projectId, persist: true };
   const records = new Map<string, SettingRecord>();
   const events: string[] = [];
@@ -201,7 +205,7 @@ async function setup() {
     return async (channel: string, args: unknown) => handlers.get(channel)?.(undefined, args);
   }
   const call = start();
-  const request = { projectId, text, verifyHead: true, verifyWorktree: true };
+  const request = { projectId, text: patch, verifyHead: true, verifyWorktree: true };
   const preview = review.preview(request, 'corr');
   if (!preview.ok) throw Error('Diff inválido.');
   const reference = await base.check(
@@ -216,8 +220,8 @@ async function setup() {
   if (!reference.ok) throw Error(reference.error.message);
   const input = patchCopyInput.parse({
     projectId,
-    text,
-    selected: [2, 3],
+    text: patch,
+    selected,
     reference: reference.value,
     applyToProject: true,
   });
@@ -316,6 +320,49 @@ it.each(['rama', 'editor', 'respaldo', 'enlace', 'ocupado', 'marco', 'proyecto',
     expect(readFileSync(outside, 'utf8')).toBe(original);
   },
 );
+
+it.each(['de solo lectura', 'abierto en otro programa'])(
+  '[RF-PROJ-010] si el segundo archivo está %s, no se aplica ninguno',
+  async (obstacle) => {
+    const { state, apply } = await setup();
+    let handle: number | undefined;
+    state.approve = () => {
+      if (obstacle === 'de solo lectura') chmodSync(second, 0o444);
+      else handle = openSync(second, 'r');
+      return true;
+    };
+    try {
+      expect(await apply()).toMatchObject({
+        ok: true,
+        value: { status: 'verificada', application: { status: 'previa' } },
+      });
+    } finally {
+      if (handle !== undefined) closeSync(handle);
+      chmodSync(second, 0o666);
+    }
+    expect(readFileSync(first, 'utf8')).toBe(original);
+    expect(readFileSync(second, 'utf8')).toBe(original);
+    expect(readdirSync(join(root, 'src'))).toEqual(['uno.ts']);
+  },
+);
+
+it('[RF-PROJ-010] una ruta dinámica se toma al pie de la letra, no como comodín de Git', async () => {
+  const route = join(root, 'app', '(auth)', '[id]', 'page.tsx');
+  const decoy = join(root, 'app', '(auth)', 'i', 'page.tsx');
+  for (const file of [route, decoy]) {
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, original);
+  }
+  // La carpeta «i» coincide con el patrón [id], pero la exclusión no alcanza a la ruta dinámica.
+  writeFileSync(join(root, '.gitignore'), 'i/\n');
+  expect(git('add', '-f', '--', 'app', '.gitignore').status).toBe(0);
+  expect(git('commit', '-q', '-m', 'rutas').status).toBe(0);
+  const name = 'app/(auth)/[id]/page.tsx';
+  const { apply } = await setup(`--- a/${name}\n+++ b/${name}\n@@ -3 +3 @@\n-fin\n+cambio`, [1]);
+  expect(await apply()).toMatchObject({ ok: true, value: { application: { status: 'aplicada' } } });
+  expect(readFileSync(route, 'utf8')).toBe('inicio\nmedio\ncambio\n');
+  expect(readFileSync(decoy, 'utf8')).toBe(original);
+});
 
 it('[RN-003] un temporal preexistente nunca se reemplaza ni se borra', async () => {
   const { state, apply, order } = await setup();

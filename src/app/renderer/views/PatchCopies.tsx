@@ -138,7 +138,11 @@ export function PatchCopies({ projectId, input, visible, setBusy, reset, report 
                 </p>
               ))}
               <p className="text-muted">
-                {last.application.status === 'aplicada' ? TEXT.applicationDone : TEXT.applicationHelp}
+                {last.application.status === 'aplicada'
+                  ? TEXT.applicationDone
+                  : last.application.status === 'previa'
+                    ? TEXT.applicationUnchanged
+                    : TEXT.applicationHelp}
               </p>
             </div>
           )}

@@ -77,8 +77,15 @@ export function defaultProtectedLocations(
 
 const SOURCE =
   /\.(?:[cm]?[jt]sx?|css|scss|less|html?|vue|svelte|json|mdx?|txt|rst|csv|xml|ya?ml|toml|sql|py|rb|java|kt|cs|cpp|hpp|c|h|go|rs|php|swift|dart|scala|lua|r|ex|zig)$/i;
+// Los corchetes, los paréntesis y el dólar son las rutas dinámicas de Next.js, SvelteKit, Expo o Remix. Un nombre
+// protegido lo sigue siendo entre ellos: (secrets), [...credentials] o $secrets.
+const SEGMENT = /^[\p{Script=Latin}\d_@+$([-][\p{Script=Latin}\d_@+$()[\]. -]*$/u;
 const PRIVATE =
-  /^(?:node_modules|secrets?|credentials?|auth|id_.*|private[_-]?key|psreadline|profile|microsoft\.powershell_profile|consolehost_history|agents|claude|codex)(?:\.|$)/i;
+  /^id_|^[$([.]*(?:node_modules|secrets?|credentials?|private[_-]?key|psreadline|microsoft\.powershell_profile|consolehost_history)[)\]]*(?:\.|$)/i;
+// También nombran carpetas y código corrientes: solo se protegen los archivos de datos, ajustes o instrucciones que se
+// llaman así o están dentro (auth.json, AGENTS.md, agents/revisor.md, claude/settings.json…).
+const SHARED = /^[$([.]*(?:auth|profile|agents|claude|codex)[)\]]*(?:\.|$)/i;
+const DATA = /\.(?:json|mdx?|txt|rst|csv|xml|ya?ml|toml)$/i;
 const RESERVED = /^(?:con|prn|aux|nul|com\d|lpt\d)(?: *\.|$)/i;
 
 export class PathGuard {
@@ -98,11 +105,12 @@ export class PathGuard {
         .split('/')
         .every(
           (part) =>
-            /^[\p{Script=Latin}\d_@+-][\p{Script=Latin}\d_@+. -]*$/u.test(part) &&
+            SEGMENT.test(part) &&
             part.normalize('NFKC') === part &&
             !/[ .]$/.test(part) &&
             !RESERVED.test(part) &&
-            !PRIVATE.test(part),
+            !PRIVATE.test(part) &&
+            !(SHARED.test(part) && DATA.test(name)),
         )
     );
   }

@@ -1,7 +1,7 @@
 // RF-PROJ-008/010/014. Se materializan los bytes aprobados, sin interpretar comandos,
 // invocar filtros de Git ni intentar desplazar los bloques a otro contexto.
 import { constants, type BigIntStats } from 'node:fs';
-import { access, lstat, open, realpath, rename, unlink } from 'node:fs/promises';
+import { lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { isWithin, PathGuard } from '../../../modules/sentinel/public';
 import type { ApplicationState, PatchCopyManifest } from '../../../shared/contracts/ipc/patch-review';
@@ -34,6 +34,15 @@ async function identity(path: string, owned?: string) {
   check(s.isFile() && !s.isSymbolicLink() && s.nlink === 1n && s.ino > 0n && (await realpath(path)) === path);
   check(!owned || ownerId(s) === owned);
   return [ownerId(s), s.ctimeNs, s.mtimeNs, s.size, s.mode].join('/');
+}
+
+// UV_FS_O_EXLOCK de libuv, que Node no publica: abre sin compartir el archivo con nadie.
+const EXCLUSIVE = 0x10000000;
+
+/** Falla si Windows no dejaría sustituirlo: de solo lectura o abierto en otro programa. No lo modifica. */
+async function replaceable(file: string) {
+  const handle = await open(file, constants.O_RDWR | EXCLUSIVE);
+  await handle.close();
 }
 
 async function canonical({ root, source }: ProjectTarget) {
@@ -139,7 +148,8 @@ export async function writeSelection(
       );
       check((await project.active()) && (await applicationStamp(project)) === stamp);
       check((await checkedPath(project, selected.path)).stamp === ancestors);
-      await access(file, constants.W_OK);
+      // Todos los pendientes, no solo este: uno bloqueado más adelante dejaría la selección a medias.
+      for (const { path } of remaining) await replaceable((await checkedPath(project, path)).file);
       check((await fileHash(file)) === selected.before && (await identity(file)) === before && authorized());
     };
     await verify();

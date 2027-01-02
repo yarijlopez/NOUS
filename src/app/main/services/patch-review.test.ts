@@ -139,6 +139,20 @@ describe('Revisión local de propuestas sin escritura', () => {
       'id_copia.txt',
       'archivo.pem',
       'auth.json',
+      'config/auth.local.json',
+      'AGENTS.md',
+      'docs/Claude.md',
+      'codex.toml',
+      'secrets/app.ts',
+      'src/auth/tokens.json',
+      'app/(auth)/usuarios.json',
+      'agents/revisor.md',
+      'claude/settings.json',
+      'codex/config.toml',
+      '(secrets).json',
+      '[secrets]/a.ts',
+      '[...credentials].ts',
+      '$secrets.json',
       'credentials.json',
       'directorio~1/app.ts',
       'setup.exe',
@@ -149,6 +163,21 @@ describe('Revisión local de propuestas sin escritura', () => {
       expect(choose(one(name), [1]).ok, name).toBe(false);
     }
     expect(preview(one() + '\n' + one('SRC/DEMO.ts')).ok).toBe(false);
+  });
+  it('[RF-PROJ-010] admite carpetas y archivos de código corrientes, también las rutas dinámicas', () => {
+    for (const name of [
+      'src/auth/login.ts',
+      'config/auth.php',
+      'src/views/Agents.tsx',
+      'src/agents/claude.ts',
+      'lib/codex/profile.test.ts',
+      'app/(auth)/usuarios/[id]/page.tsx',
+      'app/[...slug]/page.tsx',
+      'app/clientes/[id_cliente].tsx',
+      'src/routes/[[idioma]]/+page.svelte',
+      'app/routes/$postId.tsx',
+    ])
+      expect(preview(one(name)).ok, name).toBe(true);
   });
   it('[RF-SENTINEL-009] descarta cambios de modo, enlaces, cabeceras ambiguas y formatos no soportados', () => {
     const git = 'diff --git a/src/demo.ts b/src/demo.ts\n';
